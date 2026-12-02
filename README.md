@@ -107,4 +107,9 @@ python tests/test_motion.py
 Runs the demo and moves against a simulated arm (with and without gripper). Checks: no step > 5°,
 limits respected, every joint moves, and the arm returns to its start pose.
 
+## Simulation
+
+[`sim/`](sim/) has a MuJoCo simulation of the sewing cell: two SO-101 arms, the Janome 311LE, and the
+fabric, plus placo IK, a working pick-and-lift, and a plan for what to build next. See [sim/README.md](sim/README.md).
+
 See [docs/PROGRESS.md](docs/PROGRESS.md) for how we got here.

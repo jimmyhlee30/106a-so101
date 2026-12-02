@@ -1,0 +1,113 @@
+<!--
+  Sewing cell: two SO-101 follower arms clamped to a black desk, a Janome 311LE ("Arctic Crystal")
+  sewing machine (stationary, simplified to boxes), a stiff flat platform level with the machine bed,
+  and a piece of white fabric. Units: meters. Desk top is z = 0. The operator stands at -y; fabric
+  feeds away from them (+y) under the needle.
+
+  Open it:   .venv/bin/python view.py      (or: .venv/bin/python -m mujoco.viewer --mjcf=scene.xml)
+
+  Collision groups (contype/conaffinity bits):
+    bit 1 (=1): the arms' links (official SO-101 collision meshes): never touch the environment
+    bit 2 (=2): desk, machine, platform, fabric, and the two jaws of each gripper (accurate convex
+                pieces of the real jaw meshes), so the jaws really push, slide under and pinch the cloth
+-->
+<mujoco model="so101_sewing_cell">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="10"/>
+  <size memory="300M"/>
+
+  <visual>
+    <headlight diffuse="0.55 0.55 0.55" ambient="0.35 0.35 0.35" specular="0.1 0.1 0.1"/>
+    <global azimuth="70" elevation="-35" offwidth="1600" offheight="1200"/>
+    <quality shadowsize="4096"/>
+  </visual>
+
+  <asset>
+    <model name="so101" file="assets/so101/so101_new_calib_camera.xml"/>
+    <texture type="skybox" builtin="gradient" rgb1="0.93 0.90 0.85" rgb2="0.75 0.72 0.68" width="512" height="3072"/>
+    <texture name="floor" type="2d" builtin="checker" rgb1="0.55 0.42 0.30" rgb2="0.50 0.38 0.27" width="300" height="300"/>
+    <material name="floor" texture="floor" texrepeat="8 8" reflectance="0.05"/>
+    <material name="fabric" rgba="0.95 0.95 0.93 1" specular="0.0"/>
+    <material name="desk" rgba="0.06 0.06 0.06 1" reflectance="0.1"/>
+    <material name="platform" rgba="0.10 0.10 0.10 1" reflectance="0.05"/>
+    <material name="machine" rgba="0.30 0.52 0.92 1" specular="0.6" shininess="0.8"/>
+    <material name="steel" rgba="0.78 0.78 0.80 1" specular="0.9" shininess="0.9"/>
+    <material name="clamp" rgba="0.15 0.15 0.15 1"/>
+  </asset>
+
+  <default>
+    <default class="env">
+      <geom contype="2" conaffinity="2" friction="0.35 0.005 0.0001"/>
+    </default>
+    <default class="deco">  <!-- looks only, no collisions -->
+      <geom contype="0" conaffinity="0"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <light name="key" pos="0.3 -0.6 1.2" dir="-0.25 0.5 -1" diffuse="0.6 0.6 0.6" castshadow="true"/>
+    <light name="fill" pos="-0.5 0.2 1.0" dir="0.4 0 -1" diffuse="0.3 0.3 0.3" castshadow="false"/>
+
+    <!-- room + desk (desk top at z = 0) -->
+    <geom name="floor" class="deco" type="plane" size="2 2 0.1" pos="0 0 -0.45" material="floor"/>
+    <geom name="desk_top" class="env" type="box" size="0.45 0.34 0.02" pos="0 0.08 -0.02" material="desk"/>
+    <geom class="deco" type="box" size="0.025 0.025 0.215" pos=" 0.42 -0.23 -0.255" material="desk"/>
+    <geom class="deco" type="box" size="0.025 0.025 0.215" pos="-0.42 -0.23 -0.255" material="desk"/>
+    <geom class="deco" type="box" size="0.025 0.025 0.215" pos=" 0.42  0.39 -0.255" material="desk"/>
+    <geom class="deco" type="box" size="0.025 0.025 0.215" pos="-0.42  0.39 -0.255" material="desk"/>
+
+    <!-- ===================== Janome 311LE (stationary) =====================
+         Sourced: overall 383 W x 152 D x 295 H mm (Costco spec, model 311AC); work space under the
+         arm ~165 W x 120 H mm (review site). ESTIMATED (no published numbers, please measure):
+         bed top 75 mm above desk, needle 100 mm from the left end and 70 mm behind the front face,
+         head bottom 160 mm, handwheel size. Needle point is at x = 0, y = 0.20, z = bed top. -->
+    <body name="sewing_machine" pos="0 0 0">
+      <site name="needle_point" pos="0 0.20 0.075" size="0.003" rgba="1 0 0 1"/>
+      <!-- bed (full width, free-arm + accessory bin) : x -0.100..0.283, y 0.130..0.282, z 0..0.075 -->
+      <geom name="bed" class="env" type="box" size="0.1915 0.076 0.0375" pos="0.0915 0.206 0.0375" material="machine"/>
+      <geom name="needle_plate" class="deco" type="box" size="0.035 0.025 0.0006" pos="0 0.20 0.0753" material="steel"/>
+      <geom class="deco" type="box" size="0.004 0.012 0.0003" pos="-0.008 0.20 0.0757" rgba="0.2 0.2 0.2 1"/>
+      <geom class="deco" type="box" size="0.004 0.012 0.0003" pos=" 0.008 0.20 0.0757" rgba="0.2 0.2 0.2 1"/>
+      <!-- pillar (right end): x 0.195..0.283 -> 165 mm work space from the head (x 0.030) -->
+      <geom name="pillar" class="env" type="box" size="0.044 0.06 0.11" pos="0.239 0.21 0.185" material="machine"/>
+      <!-- arm over the work space: underside 120 mm above the bed (z 0.195), top at 0.295 -->
+      <geom name="arm_top" class="env" type="box" size="0.1915 0.06 0.05" pos="0.0915 0.21 0.245" material="machine"/>
+      <!-- head (left end), needle bar, needle, presser foot -->
+      <geom name="head" class="env" type="box" size="0.065 0.06 0.0675" pos="-0.035 0.21 0.2275" material="machine"/>
+      <geom name="needle_bar" class="deco" type="cylinder" size="0.004 0.022" pos="0 0.20 0.138" material="steel"/>
+      <geom name="needle" class="deco" type="cylinder" size="0.0008 0.012" pos="0 0.20 0.104" material="steel"/>
+      <geom name="presser_bar" class="deco" type="cylinder" size="0.003 0.03" pos="0 0.215 0.12" material="steel"/>
+      <geom name="presser_foot" class="deco" type="box" size="0.010 0.018 0.0015" pos="0 0.205 0.0785" material="steel"/>
+      <!-- handwheel (right side), dials, spool pin -->
+      <geom class="deco" type="cylinder" size="0.045 0.012" pos="0.295 0.21 0.225" euler="0 1.5708 0" rgba="0.85 0.85 0.88 1"/>
+      <geom class="deco" type="cylinder" size="0.022 0.006" pos="0.02 0.148 0.245" euler="1.5708 0 0" material="machine"/>
+      <geom class="deco" type="cylinder" size="0.022 0.006" pos="0.12 0.148 0.245" euler="1.5708 0 0" material="machine"/>
+      <geom class="deco" type="cylinder" size="0.012 0.022" pos="0.16 0.25 0.317" rgba="0.9 0.2 0.1 1"/>
+    </body>
+
+    <!-- stiff flat platform in front of the machine, level with the bed (z top = 0.075). Wide enough
+         that the fabric lies fully on it with ~4 cm of bare surface beside each edge for the jaws. -->
+    <geom name="platform" class="env" type="box" size="0.16 0.195 0.0375" pos="0 -0.065 0.0375" material="platform"/>
+
+    <!-- ===================== two SO-101 arms, clamped to the desk ===================== -->
+    <body name="left_mount" pos="-0.25 0.00 0" euler="0 0 0.35">
+      <geom class="deco" type="box" size="0.05 0.04 0.004" pos="0.0 0 -0.002" material="clamp"/>
+      <attach model="so101" body="base" prefix="left_"/>
+    </body>
+    <body name="right_mount" pos="0.25 0.00 0" euler="0 0 2.79">
+      <geom class="deco" type="box" size="0.05 0.04 0.004" pos="0.0 0 -0.002" material="clamp"/>
+      <attach model="so101" body="base" prefix="right_"/>
+    </body>
+
+    <!-- ===================== fabric =====================
+         White, 0.216 m (x) x 0.384 m (y), 10 x 17 vertices (24 mm apart: finer is 3x slower), flat on the platform. Leading (+y) edge
+         3 cm in front of the needle. Thickness = 2 x radius = 2 mm. Edges inextensible (woven cloth);
+         bending stiffness is off by default (limp) and set from Python (cell.py, `stiffness=`). -->
+    <flexcomp name="fabric" type="grid" count="10 17 1" spacing="0.024 0.024 0.024"
+              pos="0 -0.022 0.0765" dim="2" radius="0.001" mass="0.06" material="fabric">
+      <contact condim="3" friction="0.4 0.005 0.0001" solref="0.004 1" solimp="0.95 0.99 0.0005"
+               selfcollide="none" contype="2" conaffinity="2"/>
+      <edge equality="true"/>
+    </flexcomp>
+  </worldbody>
+</mujoco>
