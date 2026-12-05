@@ -48,8 +48,9 @@ class Arm:
 
 
 class SewingCell:
-    def __init__(self, stiffness: float | None = None):
-        spec = mujoco.MjSpec.from_file(str(SCENE))
+    def __init__(self, stiffness: float | None = None, *, spec=None):
+        if spec is None:
+            spec = mujoco.MjSpec.from_file(str(SCENE))
         if stiffness:  # bending stiffness needs flex elasticity, which needs the discrete integrator
             fabric = spec.flexes[0]
             fabric.young, fabric.poisson, fabric.thickness = float(stiffness), 0.3, 0.001

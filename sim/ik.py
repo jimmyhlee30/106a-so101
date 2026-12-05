@@ -23,7 +23,6 @@ from pathlib import Path
 
 import numpy as np
 import placo
-
 URDF = Path(__file__).resolve().parent / "assets/so101/so101_ik.urdf"
 ARM_JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"]
 FRAME = "grasp_center"
@@ -114,7 +113,7 @@ class ArmIK:
             q = np.array([self.robot.get_joint(j) for j in ARM_JOINTS])
             pe, ae = self._errors(target, finger, opening)
             ok = pe < self.pos_tol and ae < self.axis_tol
-            cost = (0 if ok else 1e3 * (pe + 0.05 * ae)) + float(np.linalg.norm(q - q_now))
+            cost = (not ok, (0 if ok else 1e3 * (pe + 0.05 * ae)) + float(np.linalg.norm(q - q_now)))
             if best is None or cost < best[0]:
                 best = (cost, IKResult(q, pe, ae, ok))
             if ok and i == 0:
