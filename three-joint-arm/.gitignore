@@ -1,0 +1,10 @@
+# created by setup.sh
+.env/
+.mamba/
+bin/
+activate.sh
+calibration/
+
+__pycache__/
+*.pyc
+.pytest_cache/
