@@ -37,6 +37,7 @@ On a Mac it's the same (`bash setup.sh`, `source activate.sh`). You don't need t
 | `python move.py gripper <0-100>` | Set gripper opening (% of its calibrated range) |
 | `python move.py demo` | Each joint both ways → combined poses → smooth all-joint wave → back to start |
 | `python tests/motor_check.py --auto --include-lift` | **Moves the arm:** each motor ~10° and back at half force, with cutoffs; PASS/FAIL per motor |
+| `python camera_stream.py --device 4 --port 8091` | Stream a camera to `http://<host>:8091` (headless, e.g. Jetson); `--probe` finds the device |
 
 Common options (any position): `--speed 15` (deg/s, default 30), `--port /dev/ttyACM0`
 (default: auto, or `$SO101_PORT`), `--gripper auto|on|off` (default auto).
