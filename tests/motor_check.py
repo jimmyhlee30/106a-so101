@@ -8,6 +8,9 @@ This drives the real arm (it is not collected by pytest). Run from the repo root
   python tests/motor_check.py --auto                   # no holding: every other joint holds itself;
                                                        # shoulder_lift stays limp and is skipped
   python tests/motor_check.py --auto --include-lift    # same, but shoulder_lift holds and is tested too
+  python tests/motor_check.py --auto --include-lift --arm camera      # pick an arm by name (arms.py)
+  python tests/motor_check.py --auto --limp shoulder_lift elbow_flex --arm no_camera
+                                                       # keep faulty motors unpowered
   python tests/motor_check.py --port /dev/tty.usbmodemXXXX
 
 Each check moves the joint ~10 deg toward the middle of its range, then back. It does not use the
@@ -36,6 +39,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from lerobot.motors import Motor, MotorNormMode  # noqa: E402
 
+from arms import ARMS, arm_for_port, port_for_arm  # noqa: E402
+
 try:  # LeRobot >= 0.7
     from lerobot.motors import SerialMotorsBus as MotorsBus  # noqa: E402
 except ImportError:  # older LeRobot (e.g. 0.5.x on the Jetson)
@@ -51,8 +56,9 @@ HOLD_DRIFT_DEG = 5
 
 
 class MotorChecker:
-    def __init__(self, bus, auto=False, include_lift=False):
+    def __init__(self, bus, auto=False, include_lift=False, limp=()):
         self.bus, self.auto, self.include_lift = bus, auto, include_lift
+        self.limp = set(limp)  # never powered at all (e.g. motors known to be faulty)
 
     def rd(self, reg, j):
         return self.bus.read(reg, j, normalize=False, num_retry=2)
@@ -64,7 +70,7 @@ class MotorChecker:
         self.wr("Torque_Enable", j, 0)
 
     def keeps_holding(self, j):
-        return self.auto and (j != "shoulder_lift" or self.include_lift)
+        return self.auto and j not in self.limp and (j != "shoulder_lift" or self.include_lift)
 
     def hold_all(self):
         """--auto: every joint that will hold itself gets torque at its current position, at reduced force."""
@@ -134,30 +140,40 @@ def main():
     ap.add_argument("joints", nargs="*", help=f"joints to check (default: all): {' '.join(NAMES)}")
     ap.add_argument("--auto", action="store_true", help="no prompts; the other joints hold themselves")
     ap.add_argument("--include-lift", action="store_true", help="with --auto: also hold and check shoulder_lift")
-    ap.add_argument("--port", default=None, help="serial port (default: auto-detect)")
+    ap.add_argument("--limp", nargs="+", default=[], metavar="JOINT",
+                    help="joints never powered or checked (e.g. faulty motors): shoulder_lift elbow_flex")
+    ap.add_argument("--arm", choices=list(ARMS), default=None, help="which arm, by name (see arms.py)")
+    ap.add_argument("--port", default=None, help="serial port (default: --arm, else auto-detect)")
     a = ap.parse_args()
-    bad = [j for j in a.joints if j not in NAMES]
+    bad = [j for j in a.joints + a.limp if j not in NAMES]
     if bad:
         ap.error(f"unknown joint(s) {bad}; choose from {NAMES}")
     skip_lift = a.auto and not a.include_lift  # --auto keeps shoulder_lift limp unless asked
     joints = a.joints or [n for n in NAMES if not (skip_lift and n == "shoulder_lift")]
+    joints = [j for j in joints if j not in a.limp]
 
+    if a.port is None and a.arm:
+        a.port = port_for_arm(a.arm)
+        if not a.port:
+            ap.error(f"arm '{a.arm}' isn't plugged in (USB serial {ARMS[a.arm]} not found)")
     if a.port is None:
         from arm import find_port  # arm.py needs LeRobot >= 0.7; pass --port on older installs
         a.port = find_port()
     bus = MotorsBus(port=a.port,
                           motors={n: Motor(i + 1, "sts3215", MotorNormMode.DEGREES) for i, n in enumerate(NAMES)})
     bus.connect(handshake=False)
-    mc = MotorChecker(bus, auto=a.auto, include_lift=a.include_lift)
+    mc = MotorChecker(bus, auto=a.auto, include_lift=a.include_lift, limp=a.limp)
     results = []
     try:
         for n in NAMES:
             mc.off(n)
+        print(f"Arm: {arm_for_port(a.port) or 'not in arms.py'} on {a.port}")
         print("All motors limp. Supply:", mc.rd("Present_Voltage", "shoulder_pan") / 10, "V")
         if a.auto:
             mc.hold_all()
-            print("AUTO: all joints holding." if a.include_lift
-                  else "AUTO: all joints except shoulder_lift are holding; shoulder_lift stays limp.")
+            limp = [n for n in NAMES if not mc.keeps_holding(n)]
+            print("AUTO: all joints holding." if not limp
+                  else f"AUTO: all joints holding except {', '.join(limp)} (limp, not powered).")
         for j in joints:
             if a.auto:
                 print(f"\n{j}: testing in 2 s (Ctrl-C to stop)...", flush=True)

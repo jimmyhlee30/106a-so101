@@ -7,7 +7,8 @@ if not, it runs with the 5 arm joints. Force it with --gripper on/off.
   python arm.py calibrate    # one-time calibration (5 or 6 motors, whatever is connected)
   python arm.py read         # torque off, live joint readout; move the arm by hand
 
-Port is auto-detected (or set SO101_PORT / --port).
+Port is auto-detected (or set SO101_PORT / --port). With two arms plugged in, pick one by name:
+--arm camera | no_camera (see arms.py). A known arm uses its name as its calibration id.
 """
 
 from __future__ import annotations
@@ -21,18 +22,25 @@ import time
 from lerobot.motors import Motor, MotorNormMode, SerialMotorsBus
 from lerobot.robots.so_follower import SO101Follower, SO101FollowerConfig
 
+from arms import ARMS, arm_for_port, port_for_arm
+
 ARM_JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"]
 GRIPPER = "gripper"
 GRIPPER_ID = 6
-ID_WITH_GRIPPER = "my_follower"        # calibration file names
+ID_WITH_GRIPPER = "my_follower"        # calibration ids for an arm not listed in arms.py
 ID_WITHOUT_GRIPPER = "my_follower_5dof"
 
 
 # --------------------------------------------------------------------------- port
-def find_port(port: str | None = None) -> str:
-    """--port, then $SO101_PORT, then the single USB serial device found."""
+def find_port(port: str | None = None, arm: str | None = None) -> str:
+    """--port, then --arm (by name), then $SO101_PORT, then the single USB serial device found."""
     if port:
         return port
+    if arm:
+        found = port_for_arm(arm)
+        if not found:
+            sys.exit(f"Arm '{arm}' isn't plugged in (USB serial {ARMS[arm]} not found).")
+        return found
     if os.environ.get("SO101_PORT"):
         return os.environ["SO101_PORT"]
     patterns = ["/dev/ttyACM*", "/dev/ttyUSB*", "/dev/tty.usbmodem*", "/dev/tty.usbserial*"]
@@ -41,7 +49,7 @@ def find_port(port: str | None = None) -> str:
         return found[0]
     if not found:
         sys.exit("No arm found. Plug in USB + power, or pass --port / set SO101_PORT.")
-    sys.exit(f"Several serial ports found {found}: pass --port or set SO101_PORT.")
+    sys.exit(f"Several serial ports found {found}: pass --arm {' / '.join(ARMS)} or --port.")
 
 
 # --------------------------------------------------------------------------- probing
@@ -95,16 +103,21 @@ class SO101Arm(SO101Follower):
 
 
 def make_arm(port: str | None = None, gripper: str = "auto", robot_id: str | None = None,
-             max_relative_target: float | None = None) -> SO101Arm:
-    """Build (not yet connected) arm. gripper: 'auto' | 'on' | 'off'."""
-    port = find_port(port)
+             max_relative_target: float | None = None, arm: str | None = None) -> SO101Arm:
+    """Build (not yet connected) arm. gripper: 'auto' | 'on' | 'off'. arm: a name from arms.py."""
+    port = find_port(port, arm)
+    arm = arm or arm_for_port(port)
     if gripper == "auto":
         use = gripper_present(port)
         if not use:
             print("note: gripper (motor 6) not answering, running with 5 joints", file=sys.stderr)
     else:
         use = gripper == "on"
-    robot_id = robot_id or (ID_WITH_GRIPPER if use else ID_WITHOUT_GRIPPER)
+    if not robot_id:
+        if arm and use:
+            robot_id = arm  # a named arm's calibration id is its name
+        else:
+            robot_id = ID_WITH_GRIPPER if use else ID_WITHOUT_GRIPPER
     cfg = SO101FollowerConfig(port=port, id=robot_id, max_relative_target=max_relative_target)
     return SO101Arm(cfg, use_gripper=use)
 
@@ -113,7 +126,10 @@ def add_common_args(ap: argparse.ArgumentParser, suppress_defaults: bool = False
     d = (lambda v: argparse.SUPPRESS) if suppress_defaults else (lambda v: v)
     ap.add_argument("--port", default=d(None), help="serial port (default: auto-detect)")
     ap.add_argument("--gripper", choices=["auto", "on", "off"], default=d("auto"))
-    ap.add_argument("--id", default=d(None), help="calibration id (default: my_follower / my_follower_5dof)")
+    ap.add_argument("--arm", choices=list(ARMS), default=d(None),
+                    help="which arm, by name (default: the only one plugged in)")
+    ap.add_argument("--id", default=d(None),
+                    help="calibration id (default: the arm's name; my_follower for an unlisted arm)")
 
 
 # --------------------------------------------------------------------------- CLI
@@ -124,17 +140,17 @@ def main():
     a = ap.parse_args()
 
     if a.cmd == "info":
-        port = find_port(a.port)
-        print("port:", port)
+        port = find_port(a.port, a.arm)
+        print("port:", port, f"(arm: {a.arm or arm_for_port(port) or 'not in arms.py'})")
         names = ARM_JOINTS + [GRIPPER]
         for i, model in ping_all(port).items():
             print(f"  motor {i} ({names[i - 1]:13s}): {'OK' if model is not None else 'NO ANSWER'}")
-        robot = make_arm(port, a.gripper, a.id)
+        robot = make_arm(port, a.gripper, a.id, arm=a.arm)
         print("calibration file:", robot.calibration_fpath,
               "(found)" if robot.calibration_fpath.is_file() else "(missing: run calibrate)")
         return
 
-    robot = make_arm(a.port, a.gripper, a.id)
+    robot = make_arm(a.port, a.gripper, a.id, arm=a.arm)
     robot.connect(calibrate=False)
     try:
         if a.cmd == "calibrate":
