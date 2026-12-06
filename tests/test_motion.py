@@ -100,6 +100,83 @@ def test_single_moves():
     assert arm.pos["elbow_flex"] == move.LIMITS["elbow_flex"][1]
 
 
+def test_uncommanded_joint_outside_limits_stays_put():
+    # Rest pose has shoulder_lift (-108.5) below its software limit (-95): a gripper-only move
+    # must not drag it to the limit.
+    start = dict(START, shoulder_lift=-108.5, gripper=1.8)
+    arm = SimArm(start, True)
+    move.move_to(arm, {"gripper": 50}, 20)
+    assert arm.pos["shoulder_lift"] == -108.5
+    assert all(c["shoulder_lift.pos"] == -108.5 for c in arm.sent)
+    assert abs(arm.pos["gripper"] - 50) < 1e-6
+    assert max(abs(b["gripper.pos"] - a["gripper.pos"]) for a, b in zip(arm.sent, arm.sent[1:])) <= 5.0
+
+
+def test_grip_sequence():
+    import grip
+
+    grip.time = move.time  # simulated clock
+    approach = {"shoulder_pan": 10.0, "shoulder_lift": -40.0, "elbow_flex": 30.0, "wrist_flex": -20.0,
+                "wrist_roll": 0.0, "gripper": 60.0}
+    grasp = dict(approach, shoulder_lift=-20.0, elbow_flex=45.0, wrist_flex=-30.0)
+    arm = SimArm(dict(START, gripper=2.0), True)
+    grip.run_grip(arm, {"approach": approach, "grasp": grasp}, speed=15)
+    check(arm)
+    # gripper opened for the approach, closed on the object, stayed closed for the lift
+    g = [c["gripper.pos"] for c in arm.sent]
+    assert max(g) >= 59.9 and abs(arm.pos["gripper"] - grip.CLOSED) < 1e-6
+    i_grasp = next(i for i, c in enumerate(arm.sent) if abs(c["shoulder_lift.pos"] - -20.0) < 1e-6)
+    assert all(abs(c["gripper.pos"] - grip.CLOSED) < 1e-6 for c in arm.sent[-20:])
+    assert abs(arm.sent[i_grasp]["gripper.pos"] - 60.0) < 1e-6  # still open when it reaches the grasp pose
+    # ends back at the approach pose, gripper closed
+    for j in arm.joints:
+        want = grip.CLOSED if j == "gripper" else approach[j]
+        assert abs(arm.pos[j] - want) < 1e-6, j
+
+
+def test_grip_stays_open_when_grasp_taught_shut():
+    # cloth poses for follower2: grasp was recorded with the jaw already closed (1.4%)
+    import grip
+
+    grip.time = move.time
+    approach = {"shoulder_pan": 3.1, "shoulder_lift": 59.1, "elbow_flex": 20.1, "wrist_flex": -96.7,
+                "wrist_roll": 172.3, "gripper": 71.0}
+    grasp = dict(approach, shoulder_pan=4.3, shoulder_lift=64.7, elbow_flex=20.7, wrist_flex=-95.8, gripper=1.4)
+    assert grip.outside_limits(approach) == [] and grip.outside_limits(grasp) == []
+    arm = SimArm(dict(approach, gripper=71.0), True)
+    grip.run_grip(arm, {"approach": approach, "grasp": grasp}, speed=15)
+    check(arm)
+    i_grasp = next(i for i, c in enumerate(arm.sent) if abs(c["shoulder_lift.pos"] - 64.7) < 1e-6)
+    assert all(c["gripper.pos"] > 70 for c in arm.sent[: i_grasp + 1])  # open all the way down
+    assert abs(arm.pos["gripper"] - grip.CLOSED) < 1e-6 and abs(arm.pos["shoulder_lift"] - 59.1) < 1e-6
+    assert abs(arm.pos["wrist_roll"] - 172.3) < 1e-6  # not clamped
+
+
+def test_grip_lifts_to_taught_lift_pose():
+    import grip
+
+    grip.time = move.time
+    approach = {"shoulder_pan": 3.4, "shoulder_lift": 47.5, "elbow_flex": 72.9, "wrist_flex": -102.5,
+                "wrist_roll": 11.0, "gripper": 75.8}
+    grasp = dict(approach, shoulder_lift=44.4, elbow_flex=48.8, wrist_flex=-73.9, gripper=75.6)
+    lift = dict(grasp, shoulder_lift=30.0, elbow_flex=40.0, wrist_flex=-60.0, gripper=50.0)
+    arm = SimArm(dict(approach), True)
+    grip.run_grip(arm, {"approach": approach, "grasp": grasp, "lift": lift}, speed=15)
+    check(arm)
+    for j in arm.joints:  # ends at the lift pose (not back at approach), gripper still shut
+        want = grip.CLOSED if j == "gripper" else lift[j]
+        assert abs(arm.pos[j] - want) < 1e-6, j
+    i_closed = next(i for i, c in enumerate(arm.sent) if abs(c["gripper.pos"] - grip.CLOSED) < 1e-6)
+    assert all(abs(c["gripper.pos"] - grip.CLOSED) < 1e-6 for c in arm.sent[i_closed:])
+
+
+def test_outside_limits_detected():
+    import grip
+
+    assert grip.outside_limits({"shoulder_lift": -108.5, "gripper": 50}) == ["shoulder_lift"]
+    assert grip.outside_limits({"shoulder_lift": -50.0, "gripper": 50}) == []
+
+
 def test_cli_parsing():
     p = move.build_parser()
     assert p.parse_args(["demo", "--speed", "15"]).speed == 15

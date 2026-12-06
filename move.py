@@ -23,9 +23,9 @@ LIMITS = {  # conservative software limits (deg; gripper in %)
     "shoulder_pan": (-100, 100),
     "shoulder_lift": (-95, 95),
     "elbow_flex": (-90, 90),
-    "wrist_flex": (-90, 90),
-    "wrist_roll": (-150, 150),
-    GRIPPER: (2, 98),
+    "wrist_flex": (-103, 103),   # calibrated span is ~206 deg; the cloth approach pose sits at -102.5
+    "wrist_roll": (-178, 178),   # full-turn joint; the cloth pose sits at +172
+    GRIPPER: (0, 98),            # 0 = fully shut: squeezes thin cloth (gripper force is capped by LeRobot)
 }
 AMP = {  # demo swing per joint
     "shoulder_pan": 40, "shoulder_lift": 25, "elbow_flex": 30, "wrist_flex": 30, "wrist_roll": 60,
@@ -51,7 +51,9 @@ def fmt(pose):
 def move_to(robot, target, speed):
     """Smooth (cosine-eased) move of all joints from the current pose to `target`, arriving together."""
     start = read(robot)
-    target = {j: clamp(j, target.get(j, start[j])) for j in robot.joints}
+    # Joints not named in `target` stay exactly where they are, even if that is outside LIMITS
+    # (e.g. the folded rest pose); only joints we are asked to move are clamped.
+    target = {j: clamp(j, target[j]) if j in target else start[j] for j in robot.joints}
     dist = max(abs(target[j] - start[j]) for j in robot.joints)
     steps = max(int(max(dist / speed, 0.3) * HZ), 1)
     for i in range(1, steps + 1):
