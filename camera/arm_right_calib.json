@@ -1,0 +1,30 @@
+{
+ "note": "right arm (so101_right), tag 3 on wrist_link, sweep Dec 7 /tmp/he_right2, rms 2.2 mm; wrist_flex dq -14.7 deg from the calib ranges (tag on wrist_link can't see it), tag_off re-expressed",
+ "R_cam_base_rotvec": [
+  1.605076725581157,
+  -1.7546134373580338,
+  0.8802529379914854
+ ],
+ "t_cam_base": [
+  0.1883678898917835,
+  0.2345974598671503,
+  0.2878711155745921
+ ],
+ "tag_off_m": [
+  -0.003326115035989478,
+  -0.04704597713121198,
+  0.049565783306244414
+ ],
+ "dq_rad": [
+  0.0,
+  -0.11565927397865661,
+  -0.002400463695029234,
+  -0.2562373495235631,
+  0.0
+ ],
+ "fx": 648.4,
+ "fy": 648.4,
+ "cx": 640,
+ "cy": 360,
+ "tag": 3
+}
