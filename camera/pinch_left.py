@@ -15,8 +15,8 @@ sys.path[:0] = [HERE, os.path.join(HERE, "..", "sim")]
 import cloth_markers
 from ik import ArmIK
 
-HOST = "dwijen@dwijen.local"
-TMP = "/private/tmp/claude-501/s/947012514449/scratchpad/run/"
+HOST = "dwijen@dwijen.tail8a8a1b.ts.net"
+TMP = "/tmp/sewing_pinch/"
 J = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"]
 LIM = np.array([100, 95, 95, 95, 150])
 C = json.load(open(os.path.join(HERE, "arm_left_calib.json")))
