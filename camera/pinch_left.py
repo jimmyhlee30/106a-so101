@@ -1,5 +1,8 @@
 """Left arm pinches the cloth's left edge (beside tag 5), lifts 5 cm, goes home, torque off.
-Runs on the Mac (needs placo from sim/.venv); drives the arm through arm_server.py over ssh.
+Runs on the Mac (needs placo from sim/.venv); drives the arm through guarded_server.py over ssh
+(speed-capped, stall detection; copy it to ~/jimmy-so101 on the Jetson). --up 0.05 runs the same
+path 5 cm above the cloth, as a first test. After sliding under, it waits: the claw closes only when
+you confirm the bottom claw is touching the cloth.
 
     sim/.venv/bin/python camera/pinch_left.py [--dry] [--lift 0.05]
 
@@ -13,25 +16,33 @@ from scipy.spatial.transform import Rotation as Rot
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "sim")]
 import cloth_markers
+from guarded_server import wait_for_contact
 from ik import ArmIK
 
-HOST = "dwijen@dwijen.local"
-TMP = "/private/tmp/claude-501/s/947012514449/scratchpad/run/"
+HOST = os.environ.get("JETSON", "dwijen@dwijen")   # Tailscale name: works from any network; JETSON=user@host to override
+TMP = os.path.join(os.environ.get("TMPDIR", "/tmp"), "pinch_left_run") + "/"
 J = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"]
 LIM = np.array([100, 95, 95, 95, 150])
-C = json.load(open(os.path.join(HERE, "arm_left_calib.json")))
+CALIB = os.environ.get("CALIB", os.path.join(HERE, "arm_left_calib.json"))   # CALIB=path to try another fit
+C = json.load(open(CALIB))
+print("calibration:", CALIB, flush=True)
 Rc, tc = Rot.from_rotvec(C["R_cam_base_rotvec"]).as_matrix(), np.array(C["t_cam_base"])
 DQ, OFF = np.array(C["dq_rad"]), np.array(C["tag_off_m"])
 FX, FY, CX, CY = C["fx"], C["fy"], C["cx"], C["cy"]
-GRIP_OPEN, GRIP_CLOSED = 70.0, 2.0
+GRIP_OPEN, GRIP_CLOSED = 100.0, 2.0   # 100 here is only about 60 % of the real opening (motor calibration differs)
 ik = ArmIK()
 
 
 class Remote:
-    def __init__(self):
-        self.p = subprocess.Popen(["ssh", HOST, "cd ~/sewing/camera && ~/lerobot-env/bin/python -u arm_server.py"],
-                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    def __init__(self, max_speed):
+        cmd = ("cd ~/jimmy-so101 && PYTHONDONTWRITEBYTECODE=1 ~/lerobot-env/bin/python -u guarded_server.py "
+               f"--max-speed {max_speed:g}")
+        # own session: Ctrl-C must not kill ssh before the server has backed out and reported
+        self.p = subprocess.Popen(["ssh", HOST, cmd], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  text=True, start_new_session=True)
         self.first = self._get()
+        if "error" in self.first:
+            raise RuntimeError(f"arm server: {self.first['error']}")
 
     def _get(self):
         for line in self.p.stdout:
@@ -41,16 +52,28 @@ class Remote:
 
     def __call__(self, **c):
         self.p.stdin.write(json.dumps(c) + "\n"); self.p.stdin.flush()
-        return self._get()
+        r = self._get()
+        if "error" in r:
+            self.ended = r
+            raise RuntimeError(f"arm stopped: {r['error']} (back at start: {r.get('at_start')}, torque off)")
+        return r
 
     def frame(self):
         self(op="frame")
         subprocess.run(["scp", "-q", f"{HOST}:/tmp/srv.png", f"{HOST}:/tmp/srv_d.npy", TMP], check=True)
         return cv2.imread(TMP + "srv.png"), np.load(TMP + "srv_d.npy")
 
+    ended = None
+
     def quit(self):
+        if self.ended:
+            return
         try:
-            self(op="quit"); print(self._get())
+            self.p.stdin.write(json.dumps({"op": "quit"}) + "\n"); self.p.stdin.flush()
+            r = self._get()
+            while "done" not in r:                      # a reply to an interrupted command may come first
+                r = self._get()
+            print(r)
         except Exception as e:
             print("quit:", e)
 
@@ -110,11 +133,13 @@ def plan_side(det, dep, q0, a):
     tilt = np.radians(a.tilt)
     finger = rad * np.cos(tilt) + np.array([0, 0, -np.sin(tilt)])
     zg = z_cloth + a.jaw_z
+    up = np.array([0, 0, a.up])
     cross = 1.0 / max(-(rad @ out), 0.3)                              # slant: path length per cm of depth
     back = a.back
     pts = [("start", edge - rad * back + finger * -0.03), ("low", edge - rad * back + [0, 0, zg - edge[2]])]
     for k in range(1, 6):
         pts.append((f"slide{k}", edge + rad * (-back + k * (back + a.under) / 5) + [0, 0, zg - edge[2]]))
+    pts = [(name, t + up) for name, t in pts]
     print(f"edge base {np.round(edge, 3)}, cloth z {z_cloth:.3f}, outward {np.round(out, 2)}, slide dir {np.round(rad, 2)}, slant x{cross:.1f}")
     qs, q = [], q0
     for name, t in pts:
@@ -145,7 +170,13 @@ def main():
     ap.add_argument("--under", type=float, default=0.025, help="side: how far the jaw slides under the edge")
     ap.add_argument("--tilt", type=float, default=10, help="side: fingers tilted down (deg)")
     ap.add_argument("--back", type=float, default=0.03, help="side: start this far before the edge (m)")
+    ap.add_argument("--up", type=float, default=0.0, help="run the whole side path this much higher (m)")
+    ap.add_argument("--speed", type=float, default=10, help="speed cap on the arm, deg/s (1..30)")
     a = ap.parse_args()
+    if a.top and not a.dry:
+        raise SystemExit("--top is plan-only now (use --dry)")
+    if not 0 <= a.up <= 0.08:
+        raise SystemExit("--up must be between 0 and 0.08 m")
     os.makedirs(TMP, exist_ok=True)
     if True:    # plan from the viewer's latest frame + a torque-off joint read
         subprocess.run(["ssh", HOST, "cd ~/sewing/camera && cp /tmp/sewing_latest_color.png /tmp/srv.png && "
@@ -164,15 +195,31 @@ def main():
             if a.dry:
                 return
             import time
-            arm = Remote(); t0 = time.time()
+            arm = Remote(a.speed); t0 = time.time()
             arm(op="move", q=to_cmd(plan[0][1], GRIP_OPEN), speed=40)                    # 1) to the spot, jaws open
             for name, q in plan[1:-1]:
                 arm(op="move", q=to_cmd(q, GRIP_OPEN), speed=25)                         # 2) down + slide under
-            arm(op="move", q=to_cmd(plan[-2][1], GRIP_CLOSED), speed=60)                # 3) close
-            arm(op="move", q=to_cmd(plan[-1][1], GRIP_CLOSED), speed=20)                #    lift
+            q_end = plan[-2][1]
+            T = ik.fk(q_end); pos, finger = T[:3, 3].copy(), T[:3, 0].copy()
+            at = {"q": q_end}
+
+            def move_to_height(dz):
+                try:
+                    q = solve_axes(pos + [0, 0, dz], at["q"], finger)
+                except RuntimeError as e:
+                    raise ValueError(e)
+                arm(op="move", q=to_cmd(q, GRIP_OPEN), speed=5)
+                at["q"] = q
+
+            dz = wait_for_contact(input, move_to_height)                                 # 3) confirm contact
+            if dz is None:
+                return
+            arm(op="move", q=to_cmd(at["q"], GRIP_CLOSED), speed=60)                    # 4) close
+            q_lift = solve_axes(pos + [0, 0, dz + a.lift], at["q"], finger)
+            arm(op="move", q=to_cmd(q_lift, GRIP_CLOSED), speed=20)                     #    lift
             print(f"lifted after {time.time() - t0:.0f} s; holding 4 s", flush=True)
             time.sleep(4)
-            arm(op="move", q=to_cmd(plan[-1][1], GRIP_OPEN), speed=60)
+            arm(op="move", q=to_cmd(q_lift, GRIP_OPEN), speed=60)
             arm(op="move", q=to_cmd(plan[0][1], GRIP_OPEN), speed=40)
             return
         p = det["pinch"]["left"]; u, v = p["pinch_px"]

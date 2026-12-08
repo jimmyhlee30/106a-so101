@@ -170,6 +170,133 @@ def test_grip_lifts_to_taught_lift_pose():
     assert all(abs(c["gripper.pos"] - grip.CLOSED) < 1e-6 for c in arm.sent[i_closed:])
 
 
+class BlockableArm:
+    """Follows commands instantly unless a joint is blocked at some value; records every command."""
+
+    def __init__(self, start, blocked=None):
+        self.pos, self.blocked, self.sent = dict(start), dict(blocked or {}), []
+
+    def read(self):
+        return dict(self.pos)
+
+    def send(self, cmd):
+        self.sent.append(dict(cmd))
+        for j, v in cmd.items():
+            wall = self.blocked.get(j)
+            self.pos[j] = min(v, wall) if wall is not None else v
+
+
+def _guarded(start, blocked=None, **kw):
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "camera"))
+    import guarded_server as g
+
+    arm = BlockableArm(start, blocked)
+    return g, arm, g.Guarded(arm.read, arm.send, sleep=lambda s: None, **kw)
+
+
+REST = dict(START, gripper=49.0)
+
+
+def _max_step(sent):
+    return max(abs(b[j] - a[j]) for a, b in zip(sent, sent[1:]) for j in a if j != "gripper")
+
+
+def test_guarded_speed_is_capped():
+    g, arm, ga = _guarded(REST, max_speed=10.0)
+    ga.move({"shoulder_pan": 48.6}, speed=60)          # asks for 60 deg/s over 40 deg
+    assert abs(arm.pos["shoulder_pan"] - 48.6) < 1e-6
+    assert _max_step(arm.sent) <= 10.0 * 1.6 / g.HZ + 1e-6      # eased profile peaks at pi/2 * average
+
+
+def test_guarded_refuses_out_of_limit_target_before_moving():
+    g, arm, ga = _guarded(REST)
+    try:
+        ga.move({"elbow_flex": 130.0})
+    except g.Abort:
+        pass
+    else:
+        raise AssertionError("limit not enforced")
+    assert arm.sent == []
+
+
+def test_guarded_stall_stops_pushing_then_retraces():
+    g, arm, ga = _guarded(REST, blocked={"elbow_flex": 40.0})
+    ga.move({"shoulder_pan": 20.0})
+    try:
+        ga.move({"elbow_flex": 80.0})
+    except g.Abort:
+        pass
+    else:
+        raise AssertionError("stall not detected")
+    assert arm.sent[-1]["elbow_flex"] == arm.pos["elbow_flex"] == 40.0      # goal = where it is
+    assert max(c["elbow_flex"] for c in arm.sent) <= 40.0 + g.STALL_DEG + 2
+    assert ga.go_home()
+    assert all(abs(arm.pos[j] - REST[j]) < 1e-6 for j in g.J5)
+
+
+def test_guarded_stop_request_halts_mid_move():
+    ticks = iter(range(10_000))
+    g, arm, ga = _guarded(REST, should_stop=lambda: next(ticks) == 40)
+    try:
+        ga.move({"shoulder_pan": 68.6})
+    except g.Abort:
+        pass
+    else:
+        raise AssertionError("stop ignored")
+    assert arm.pos["shoulder_pan"] < 30.0
+    assert ga.go_home() and abs(arm.pos["shoulder_pan"] - REST["shoulder_pan"]) < 1e-6    # stop does not block the way back
+
+
+def test_guarded_gripper_closing_on_something_is_not_a_stall():
+    g, arm, ga = _guarded(dict(REST, gripper=70.0))
+    arm.send = lambda cmd: (arm.sent.append(dict(cmd)), arm.pos.update({j: v for j, v in cmd.items() if j != "gripper"}))
+    ga.send = arm.send
+    ga.move({"gripper": 2.0})
+    assert arm.sent[-1]["gripper"] == 2.0
+
+
+def test_guarded_way_home_skips_points_already_backed_out_of():
+    g, arm, ga = _guarded(REST)
+    start, low, lift = {"shoulder_pan": 20.0}, {"shoulder_pan": 20.0, "elbow_flex": 50.0}, {"elbow_flex": 30.0}
+    ga.move(dict(REST, **start))
+    ga.move(low)
+    ga.move(lift)
+    ga.move(dict(REST, **start))                       # back at the first waypoint
+    n = len(arm.sent)
+    assert ga.go_home()
+    assert max(c["elbow_flex"] for c in arm.sent[n:]) <= REST["elbow_flex"] + 1e-6      # never revisits "low"
+
+
+def test_guarded_limits_follow_the_range_stored_in_the_motors():
+    g, arm, ga = _guarded(REST)
+    cal = lambda lo, hi: types.SimpleNamespace(range_min=lo, range_max=hi)
+    file_cal = {j: cal(1043, 3371) for j in g.J5}
+    motor_cal = {j: cal(795, 3127) for j in g.J5}      # motors stop about 21 deg short of the file's top
+    ga.limits = g.reachable_limits(file_cal, motor_cal)
+    assert 80.0 < ga.limits["elbow_flex"][1] < 82.0 and ga.limits["elbow_flex"][0] == -100
+    try:
+        ga.move({"elbow_flex": 90.0})
+    except g.Abort:
+        pass
+    else:
+        raise AssertionError("motor range not enforced")
+    assert arm.sent == []
+
+
+def test_claw_closes_only_after_the_operator_confirms():
+    g, _, _ = _guarded(REST)
+    answers, heights = iter(["d", "d", "x", "u", "c"]), []
+    dz = g.wait_for_contact(lambda prompt: next(answers), heights.append, log=lambda *_: None)
+    assert [round(1000 * h) for h in heights] == [-2, -4, -2] and round(1000 * dz) == -2
+
+
+def test_claw_nudges_are_bounded_and_quit_never_closes():
+    g, _, _ = _guarded(REST)
+    answers, heights = iter(["d"] * 20 + ["q"]), []
+    dz = g.wait_for_contact(lambda prompt: next(answers), heights.append, log=lambda *_: None)
+    assert dz is None and min(heights) >= -g.NUDGE_LIMIT - 1e-9
+
+
 def test_outside_limits_detected():
     import grip
 
