@@ -14,7 +14,18 @@ import numpy as np
 from arm_io import Arm
 
 LATEST = "/tmp/sewing_latest_"
-arm = Arm(); home = arm.read()
+arm = Arm()
+for _try in range(3):                     # the bus can drop a packet right after torque comes on
+    try:
+        home = arm.read(); break
+    except Exception as e:
+        if _try == 2:
+            try:
+                arm.robot.bus.disable_torque()      # never leave the arm stiff after a failed start
+            except Exception:
+                pass
+            raise
+        time.sleep(0.5)
 # stronger grip than LeRobot's default (Max_Torque_Limit 500, Protection_Current 250, Overload_Torque 25);
 # written while torque is briefly off, before anything moves (the arm is resting)
 GRIP = {"Max_Torque_Limit": 1000, "Torque_Limit": 1000, "Protection_Current": 400, "Overload_Torque": 80}
