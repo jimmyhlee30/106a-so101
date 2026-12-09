@@ -1,0 +1,34 @@
+{
+ "note": "right arm hand-eye (26 poses): p_cam = R @ p_base + t; urdf_q = lerobot_rad + dq; tag 3 on wrist_link at tag_off_m | claw correction 2026-12-08 from one held pickup pose: wrist_flex -11 deg, wrist_roll +11 deg, position [-7, -3, 3] mm. Delete this file to go back to arm_right_calib_new.json. | second held pose: right claw still 1-2 cm high, wrist_flex -11 -> -16 deg.",
+ "R_cam_base_rotvec": [
+  1.6803936615033113,
+  -1.756529867352162,
+  0.858715995346712
+ ],
+ "t_cam_base": [
+  0.21956517707999085,
+  0.22513922934036634,
+  0.3151838994586034
+ ],
+ "tag_off_m": [
+  -0.010562949408041911,
+  -0.04310526054407069,
+  0.048039423628389755
+ ],
+ "dq_rad": [
+  0,
+  -0.04631978565209923,
+  -0.0741286199307152,
+  -0.2792526803190927,
+  0.19198621771937624
+ ],
+ "wrist_measured": false,
+ "tag_link": "wrist_link",
+ "fx": 648.4,
+ "fy": 648.4,
+ "cx": 640,
+ "cy": 360,
+ "rms_mm": 3.493563631629472,
+ "left_out_rms_mm": 3.934129895840472,
+ "cloth_height_mm": 68.0
+}

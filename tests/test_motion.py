@@ -77,6 +77,37 @@ def run_demo(gripper, speed=15):
     return arm
 
 
+def test_approach_lifts_first_then_travels_high_then_comes_down():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "camera"))
+    from guarded_server import approach_points
+
+    now, start = (0.10, -0.10, 0.03), (0.27, 0.05, 0.15)
+    pts = approach_points(now, start, 0.22)
+    rise = [p for n, p in pts if n.startswith("rise")]
+    over = [p for n, p in pts if n.startswith("over")]
+    assert all(p[:2] == now[:2] for p in rise) and abs(rise[-1][2] - 0.22) < 1e-9     # straight up first
+    assert all(abs(p[2] - 0.22) < 1e-9 for p in over)                                  # across, staying high
+    assert all(abs(over[-1][i] - start[i]) < 1e-9 for i in (0, 1))                     # ends above the start
+    assert pts[-1][0] == "above" and start[2] < pts[-1][1][2] < 0.22
+    high = approach_points((0.2, 0.0, 0.30), start, 0.22)                              # already high: no rise
+    assert not any(n.startswith("rise") for n, _ in high) and all(p[2] == 0.30 for n, p in high if n[0] == "o")
+
+
+def test_level_slide_comes_down_off_the_cloth_then_slides_in_flat():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "camera"))
+    from guarded_server import level_slide_points
+
+    edge, rad = (0.30, 0.0, 0.10), (1.0, 0.0, 0.0)
+    pts = level_slide_points(edge, rad, 0.10, under=0.02, back=0.03)
+    down = [p for n, p in pts if n == "start" or n.startswith("down")]
+    slide = [p for n, p in pts if n.startswith("slide")]
+    assert all(abs(p[0] - 0.27) < 1e-9 for p in down)                       # beside the cloth while descending
+    assert down[0][2] > down[1][2] > down[2][2] > down[3][2] == 0.10
+    assert all(p[2] == 0.10 for p in slide)                                 # flat all the way in
+    assert all(b[0] > a[0] for a, b in zip(slide, slide[1:]))
+    assert abs(slide[-1][0] - 0.32) < 1e-9                                  # ends at the pinch point
+
+
 def test_demo_5_joints():
     run_demo(gripper=False)
 
@@ -297,6 +328,178 @@ def test_claw_nudges_are_bounded_and_quit_never_closes():
     assert dz is None and min(heights) >= -g.NUDGE_LIMIT - 1e-9
 
 
+class FakeRemote:
+    """What place.py talks to: a guarded arm, with the move log and a stop flag."""
+
+    def __init__(self, ga):
+        self.ga, self.q, self.ops, self.stopped = ga, dict(ga.cmd), [], False
+
+    def __call__(self, op, q=None, speed=10, seconds=0.0):
+        if op == "stay":
+            self.stayed_after = len(self.ops)
+            return self.ga.stay()
+        self.ops.append((q, seconds))
+        self.ga.move(q, speed, seconds)
+
+    def stop(self):
+        self.stopped = True
+
+
+def _two_arms(blocked=None):
+    base = dict(REST, gripper=40.0)
+    _, left_arm, left = _guarded(base)
+    _, right_arm, right = _guarded(base, blocked)
+    import place
+
+    return place, {"left": FakeRemote(left), "right": FakeRemote(right)}, (left_arm, right_arm), base
+
+
+def test_two_arms_start_and_finish_each_move_together():
+    place, arms, (a, b), base = _two_arms()
+    now = {n: dict(base) for n in arms}
+    place.move_together(arms, {"left": {"shoulder_pan": 20.0}, "right": {"shoulder_pan": 35.0}}, 10, now)
+    assert arms["left"].ops[0][1] == arms["right"].ops[0][1] and len(a.sent) == len(b.sent)
+    assert now["right"]["shoulder_pan"] == 35.0
+
+
+def test_two_arms_a_stall_stops_only_the_moving_arms():
+    place, arms, _, base = _two_arms(blocked={"elbow_flex": 33.0})
+    now = {n: dict(base) for n in arms}
+    for targets, stopped in (({"right": {"elbow_flex": 60.0}}, False),
+                             ({"left": {"elbow_flex": 60.0}, "right": {"elbow_flex": 60.0}}, True)):
+        try:
+            place.move_together(arms, targets, 10, now)
+        except RuntimeError as e:
+            assert "right" in str(e)
+        else:
+            raise AssertionError("stall not reported")
+        assert arms["left"].stopped is stopped
+
+
+def test_camera_carry_puts_the_cloth_square_under_the_needle():
+    _guarded(REST)
+    import numpy as np
+    import place_cam
+
+    up, away = np.array([0.0, -1.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    M = place_cam.machine_frame(np.array([0.0, -0.1, 0.5]), np.array([1.0, 0.02, 0.0]), up)
+    x, f, z = M.T
+    assert f @ away > 0.99 and z @ up > 0.99 and abs(x @ f) < 1e-9
+    turn = np.radians(20)                                    # the cloth lies turned on the table
+    across = x * np.cos(turn) + f * np.sin(turn)
+    lead_dir = -x * np.sin(turn) + f * np.cos(turn)
+    mid = np.array([0.02, 0.05, 0.35])
+    pinch = {"left": mid - 0.065 * across, "right": mid + 0.065 * across}
+    needle = np.array([0.0, 0.0, 0.52])
+    paths = place_cam.carry_targets(pinch, needle, M, lead_dir, lead=0.04, inset=0.015)
+    down = {s: dict(p)["down"] for s, p in paths.items()}
+    assert abs(np.linalg.norm(down["right"] - down["left"]) - 0.13) < 1e-9          # stays stretched
+    assert abs((down["right"] - down["left"]) @ f) < 1e-9                           # square to the machine
+    spot = (down["left"] + down["right"]) / 2 + f * 0.025                           # 25 mm ahead of the claws
+    assert np.linalg.norm(spot - (needle + z * place_cam.SET_DOWN)) < 1e-9
+    for side, sign in (("left", -1), ("right", 1)):
+        pts = dict(paths[side])
+        assert (pts["lift"] - pinch[side]) @ z > 0.04                              # up before travelling
+        assert (pts["in"] - pts["travel4"]) @ f > 0.04                             # slides in towards the back
+        assert (pts["out"] - pts["down"]) @ x * sign > 0.03                        # pulls out sideways ...
+        assert abs((pts["out"] - pts["down"]) @ z) < 1e-9                          # ... without lifting
+        assert (pts["away"] - pts["out"]) @ z > 0.05
+    names = {tuple(n for n, _ in p) for p in paths.values()}
+    assert len(names) == 1                                                          # arms stay in step
+
+
+def _auto():
+    _guarded(REST)                                       # puts camera/ on the path
+    import calib_auto
+
+    return calib_auto
+
+
+def test_auto_calibration_poses_stay_near_the_seed_and_inside_limits():
+    c = _auto()
+    seed = {"shoulder_pan": 20.0, "shoulder_lift": -30.0, "elbow_flex": 20.0, "wrist_flex": -20.0, "wrist_roll": 0.0}
+    limits = dict(c.LIMITS, elbow_flex=(-100, 30.0))
+    poses = c.make_poses(seed, limits, 24)
+    assert len(poses) == 24 and poses[0] == seed
+    for q in poses:
+        for j in c.J5:
+            assert limits[j][0] + c.MARGIN <= q[j] <= limits[j][1] - c.MARGIN or q == seed
+            assert abs(q[j] - seed[j]) <= c.SPREAD[j] + 1e-9
+    pans = [q["shoulder_pan"] for q in poses]
+    assert max(pans) - min(pans) > 30                    # a narrow pan range gave a bad fit before
+
+
+def test_auto_calibration_open_poses_are_far_from_the_folded_rest_and_inside_limits():
+    c = _auto()
+    for side, pose in c.OPEN.items():
+        assert set(pose) == set(c.J5) and pose["shoulder_lift"] > -70 and pose["elbow_flex"] < 70
+        poses = c.make_poses(pose, c.LIMITS, 24)
+        assert poses[0] == pose and all(c.LIMITS[j][0] <= q[j] <= c.LIMITS[j][1] for q in poses for j in c.J5)
+
+
+def test_guarded_parks_at_the_given_rest_instead_of_where_it_started():
+    held_open = dict(REST, shoulder_lift=-30.0, elbow_flex=40.0)
+    rest = {j: REST[j] for j in ("shoulder_pan", "wrist_flex", "wrist_roll")}
+    rest.update(shoulder_lift=-101.5, elbow_flex=98.5)          # folded: past the normal limits
+    for blocked in (None, {"shoulder_pan": 30.0}):               # normal end, and after a stall
+        g, arm, ga = _guarded(held_open, blocked, park=rest)
+        try:
+            ga.move({"shoulder_pan": 50.0})
+            assert blocked is None
+        except g.Abort:
+            assert blocked
+        assert ga.go_home()
+        assert all(abs(arm.pos[j] - rest[j]) < 1e-6 for j in g.J5)
+        assert arm.pos["gripper"] == held_open["gripper"]
+
+
+def test_guarded_refuses_a_park_pose_that_is_not_plausible():
+    g, _, _ = _guarded(REST)
+    good = {j: 0.0 for j in g.J5}
+    assert g.parse_park("0,-101.5,98.5,-87,-28")["shoulder_lift"] == -101.5
+    for bad in ("0,0,0,0", "0,-130,0,0,0", "0,nan,0,0,0"):
+        try:
+            g.parse_park(bad)
+        except g.Abort:
+            continue
+        raise AssertionError(f"accepted {bad}")
+
+
+def test_auto_calibration_never_goes_much_lower_than_the_chosen_pose():
+    c = _auto()
+    chosen = {"shoulder_pan": 0.0, "shoulder_lift": -30.0, "elbow_flex": 30.0, "wrist_flex": 0.0, "wrist_roll": 0.0}
+    # stand-in model: leaning the shoulder or wrist forward (positive) lowers the claw
+    height = lambda q: (0.25 - 0.004 * (q["shoulder_lift"] + 30), 0.20 - 0.003 * q["wrist_flex"])
+    poses = c.make_poses(chosen, c.LIMITS, 24, height=height)
+    assert len(poses) == 24
+    for q in poses:
+        assert all(h >= h0 - c.MAX_DROP_M - 1e-9 for h, h0 in zip(height(q), height(chosen)))
+    pans = [q["shoulder_pan"] for q in poses]
+    assert max(pans) - min(pans) > 30
+    try:
+        c.make_poses(chosen, c.LIMITS, 24, height=lambda q: (0.10, 0.02))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted a pose with the claw near the table")
+
+
+def test_auto_calibration_keeps_good_views_and_returns_to_the_seed():
+    c = _auto()
+    start = dict(REST, gripper=40.0)
+    _, arm, ga = _guarded(start)
+    remote = FakeRemote(ga)
+    seed = {"shoulder_pan": 20.0, "shoulder_lift": -50.0, "elbow_flex": 30.0, "wrist_flex": -60.0, "wrist_roll": 0.0}
+    poses = c.make_poses(seed, c.LIMITS, 6)
+    views = iter([True, False, True, True, False, True])
+    saved = []
+    c.collect(remote, poses, lambda i: {"i": i} if next(views) else None, saved, speed=10,
+              sleep=lambda s: None, log=lambda *_: None)
+    assert [r["i"] for r in saved] == [0, 1, 2, 3]       # numbered over the saved views only
+    assert all(abs(arm.pos[j] - seed[j]) < 1e-6 for j in c.J5)
+    assert ga.go_home() and all(abs(arm.pos[j] - start[j]) < 1e-6 for j in c.J5)
+
+
 def test_outside_limits_detected():
     import grip
 
@@ -310,6 +513,65 @@ def test_cli_parsing():
     assert p.parse_args(["--speed", "20", "demo"]).speed == 20
     assert p.parse_args(["gripper", "80"]).value == 80
     assert p.parse_args(["pose", "0", "0", "0", "0", "0", "50"]).angles == [0, 0, 0, 0, 0, 50]
+
+
+def test_a_garbled_reply_is_retried_and_a_failed_start_leaves_torque_off():
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "camera"))
+    import guarded_server as g
+
+    calls = []
+
+    class Bus:
+        def __init__(self, fail_on_enable):
+            self.fail = fail_on_enable
+
+        def disable_torque(self, num_retry=0):
+            calls.append("off")
+
+        def enable_torque(self, num_retry=0):
+            calls.append("on")
+            if self.fail:
+                raise ConnectionError("Incorrect status packet!")
+
+    g.energise(Bus(False), lambda: calls.append("configure"))
+    assert calls == ["off", "configure", "on"]
+    calls.clear()
+    try:
+        g.energise(Bus(True), lambda: calls.append("configure"))
+    except ConnectionError:
+        pass
+    else:
+        raise AssertionError("error swallowed")
+    assert calls == ["off", "configure", "on", "off"]
+
+    left = [2]
+
+    def flaky(x):
+        if left[0]:
+            left[0] -= 1
+            raise ConnectionError("garbled")
+        return x
+
+    assert g.retried(flaky, 7) == 7
+    left[0] = 99
+    try:
+        g.retried(flaky, 7)
+    except ConnectionError:
+        return
+    raise AssertionError("never gave up")
+
+
+def test_both_grippers_get_the_same_shut_and_open_positions_unless_recalibrated():
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "camera"))
+    import guarded_server as g
+
+    cal = lambda homing: types.SimpleNamespace(homing_offset=homing, range_min=1332, range_max=3496)
+    for side, (homing, shut) in g.GRIP_SHUT.items():
+        lo, hi = g.gripper_range(side, cal(homing))
+        assert lo == shut - g.GRIP_SQUEEZE and hi == shut + g.GRIP_SPAN_OPEN
+        assert lo + 0.02 * (hi - lo) < shut - 300                # "closed" (2) squeezes well past shut
+        assert 1332 <= lo < hi <= 3496
+    assert g.gripper_range("left", cal(1459)) is None
 
 
 if __name__ == "__main__":

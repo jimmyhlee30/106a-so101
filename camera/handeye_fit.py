@@ -1,6 +1,11 @@
-"""Fit the D405 -> left-arm-base transform from calib_hand.py data. Computes only: moves nothing.
+"""Fit the D405 -> arm-base transform from calib_hand.py or calib_auto.py data. Computes only: moves nothing.
 
-    sim/.venv/bin/python camera/handeye_fit.py /tmp/handeye_hand [--out camera/arm_left_calib_new.json]
+    sim/.venv/bin/python camera/handeye_fit.py FOLDER [FOLDER ...] [--arm left|right] [--out FILE]
+
+The table constraint assumes the cloth lies on the arm's surface. If it is raised, pass --cloth-height.
+
+Several folders (the high pass from calib_auto.py and the close pass from calib_near.py) are fitted together.
+The cloth tags are taken from the FIRST folder only, so the cloth may be moved or lowered for the later ones.
 
 Model:  p_cam = R @ (T_link(urdf_q) @ tag_off) + t,   urdf_q = radians(lerobot_deg) + dq
 Table constraint: the cloth tags (5-8) lie on a level table, so in the base frame they share one height
@@ -37,13 +42,14 @@ LINKS = ["upper_arm_link", "lower_arm_link", "wrist_link", "gripper_link"]
 OLD = json.load(open(os.path.join(HERE, "arm_left_calib.json")))
 FX, FY, CX, CY = OLD["fx"], OLD["fy"], OLD["cx"], OLD["cy"]
 ik = ArmIK()
+TAG, DQ0 = 4, np.array(OLD["dq_rad"][1:3])     # wrist tag and starting joint offsets; main() sets them per arm
 
 
 def observe(folder, pose):
-    """Tag-4 centre in the camera frame (m): centre pixel + median depth over the tag's face."""
+    """Wrist-tag centre in the camera frame (m): centre pixel + median depth over the tag's face."""
     img = cv2.imread(f"{folder}/c{pose['i']:02d}.png")
     dep = np.load(f"{folder}/d{pose['i']:02d}.npy")
-    corners = cloth_markers.decode_tags(img, corners=True)[4]
+    corners = cloth_markers.decode_tags(img, corners=True)[TAG]
     centre = corners.mean(0)
     mask = np.zeros(dep.shape, np.uint8)
     cv2.fillConvexPoly(mask, (centre + 0.7 * (corners - centre)).astype(np.int32), 1)
@@ -52,8 +58,30 @@ def observe(folder, pose):
     return np.array([(centre[0] - CX) / FX * z, (centre[1] - CY) / FY * z, z])
 
 
+WRIST = [0.0, 0.0]          # wrist_flex and wrist_roll zero offsets (rad), measured with --level
+
+
+def level_offsets(q_deg, dq2):
+    """Wrist zero offsets from one hand-held pose: claw pointing away from the base, LEVEL with the
+    table, fixed claw underneath and moving claw straight above it."""
+    def grasp(d3, d4):
+        ik.set_q(np.radians(q_deg) + np.array([0, dq2[0], dq2[1], d3, d4]))
+        return ik.robot.get_T_world_frame("grasp_center")
+
+    def outward_and_level(d):
+        T = grasp(d, 0.0)
+        away = T[:2, 3] @ T[:2, 0] > 0                 # pointing away from the base, not back at it
+        return abs(T[2, 0]) + (0 if away else 10)
+
+    coarse = np.radians(np.arange(-120, 120.5, 0.5))
+    d3 = min(coarse, key=lambda d: (round(outward_and_level(d), 2), abs(d)))
+    d3 = min(np.linspace(d3 - 0.01, d3 + 0.01, 81), key=outward_and_level)
+    d4 = max(np.radians(np.arange(-180, 180, 0.25)), key=lambda d: grasp(d3, d)[2, 1])
+    return float(d3), float(d4)
+
+
 def link_poses(q_deg, link, dq2):
-    q = np.radians(q_deg) + np.array([0, dq2[0], dq2[1], 0, 0])
+    q = np.radians(q_deg) + np.array([0, dq2[0], dq2[1], WRIST[0], 0])
     for name, val in zip(J, q):
         ik.robot.set_joint(name, float(val))
     ik.robot.update_kinematics()
@@ -63,10 +91,19 @@ def link_poses(q_deg, link, dq2):
 TABLE_Z, TABLE_Z_SIGMA = 0.003, 0.004      # prior on the cloth height in the base frame (m)
 
 
-def cloth_points(folder, poses):
+def load_poses(folders):
+    """[(folder, pose), ...] over all the folders."""
+    out = []
+    for folder in folders:
+        with open(f"{folder}/poses.json") as f:
+            out += [(folder, p) for p in json.load(f)["poses"]]
+    return out
+
+
+def cloth_points(views):
     """Cloth tags 5-8 in the camera frame, median over every calibration frame that shows them."""
     seen = {}
-    for pose in poses:
+    for folder, pose in views:
         img = cv2.imread(f"{folder}/c{pose['i']:02d}.png")
         dep = np.load(f"{folder}/d{pose['i']:02d}.npy")
         for k, (u, v) in cloth_markers.decode_tags(img).items():
@@ -116,7 +153,7 @@ def fit(Q, P, link, C, starts=12, x0=None):
     rng = np.random.default_rng(0)
     guesses = [x0] if x0 is not None else [
         np.r_[initial_guess(Q, P, link, np.zeros(3) if k == 0 else rng.uniform(-0.05, 0.05, 3),
-                            np.array(OLD["dq_rad"][1:3])), TABLE_Z] for k in range(starts)]
+                            DQ0), TABLE_Z] for k in range(starts)]
     best = None
     for g in guesses:
         r = least_squares(lambda x: full_residuals(x, Q, P, link, C), g, loss="soft_l1", f_scale=0.006,
@@ -131,17 +168,37 @@ def errors_mm(x, Q, P, link):
 
 
 def main():
+    global TAG, DQ0, TABLE_Z
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("folder")
-    ap.add_argument("--out", default=os.path.join(HERE, "arm_left_calib_new.json"))
+    ap.add_argument("folders", nargs="+", metavar="FOLDER")
+    ap.add_argument("--arm", choices=["left", "right"], default="left")
+    ap.add_argument("--level", help="pan,lift,elbow,wrist_flex,wrist_roll of the level-claw pose (see level_offsets)")
+    ap.add_argument("--out", default=None)
+    ap.add_argument("--cloth-height", type=float, default=1000 * TABLE_Z, metavar="MM",
+                    help="height of the cloth tags above the surface the arm stands on; give it if the cloth is raised")
     a = ap.parse_args()
-    poses = json.load(open(f"{a.folder}/poses.json"))["poses"]
+    if not -20 <= a.cloth_height <= 200:
+        raise SystemExit("--cloth-height is in mm, -20..200")
+    TABLE_Z = a.cloth_height / 1000
+    if a.arm == "right":                        # freshly calibrated arm: no known joint offsets
+        TAG, DQ0 = 3, np.zeros(2)
+    a.out = a.out or os.path.join(HERE, f"arm_{a.arm}_calib_new.json")
+    views = load_poses(a.folders)
+    poses = [p for _, p in views]
     Q = np.array([p["q_deg"] for p in poses])
-    P = np.array([observe(a.folder, p) for p in poses])
-    C = cloth_points(a.folder, poses)
+    P = np.array([observe(folder, p) for folder, p in views])
+    C = cloth_points([v for v in views if v[0] == a.folders[0]])    # the cloth may move between passes
     print(f"table constraint from {len(C)} cloth tags" if len(C) >= 3 else "WARNING: under 3 cloth tags: no table constraint")
     C = C if len(C) >= 3 else np.empty((0, 3))
     print(f"{len(Q)} poses; tag distance from camera {P[:, 2].min():.2f}..{P[:, 2].max():.2f} m")
+
+    if a.level:
+        level = [float(v) for v in a.level.split(",")]
+        for _ in range(3):               # the wrist offsets depend on the shoulder/elbow ones, and vice versa
+            dq2 = fit(Q, P, "wrist_link", C, starts=6).x[9:11]
+            WRIST[:] = level_offsets(level, dq2)
+        print(f"wrist offsets from the level pose: wrist_flex {np.degrees(WRIST[0]):+.1f} deg, "
+              f"wrist_roll {np.degrees(WRIST[1]):+.1f} deg")
 
     results = {}
     for link in LINKS:
@@ -167,18 +224,16 @@ def main():
     print(f"  fitted poses : rms {np.sqrt((e ** 2).mean()):.1f} mm, median {np.median(e):.1f}, max {e.max():.1f}")
     print(f"  left-out pose: rms {np.sqrt((loo ** 2).mean()):.1f} mm, median {np.median(loo):.1f}, max {loo.max():.1f}")
     print(f"  tag offset on link (mm) {np.round(1000 * off).astype(int).tolist()}")
-    print(f"  joint offsets: shoulder_lift {dq[0]:+.1f} deg (old {np.degrees(OLD['dq_rad'][1]):+.1f}), "
-          f"elbow_flex {dq[1]:+.1f} deg (old {np.degrees(OLD['dq_rad'][2]):+.1f})")
-    print(f"  camera position in the base frame (m) {np.round(-Rot.from_rotvec(x[:3]).as_matrix().T @ t, 3).tolist()}"
-          f"  (old {np.round(-Rot.from_rotvec(OLD['R_cam_base_rotvec']).as_matrix().T @ np.array(OLD['t_cam_base']), 3).tolist()})")
+    print(f"  joint offsets: shoulder_lift {dq[0]:+.1f} deg, elbow_flex {dq[1]:+.1f} deg")
+    print(f"  camera position in the base frame (m) {np.round(-Rot.from_rotvec(x[:3]).as_matrix().T @ t, 3).tolist()}")
     print("  per pose (i: error mm, distance m):",
           "  ".join(f"{p['i']}:{err:.0f}@{z:.2f}" for p, err, z in zip(poses, e, P[:, 2])))
 
-    json.dump({"note": f"left arm hand-eye (hand-guided, {len(Q)} poses): p_cam = R @ p_base + t; urdf_q = lerobot_rad + dq; "
-                       f"tag 4 on {link} at tag_off_m",
+    json.dump({"note": f"{a.arm} arm hand-eye ({len(Q)} poses): p_cam = R @ p_base + t; urdf_q = lerobot_rad + dq; "
+                       f"tag {TAG} on {link} at tag_off_m",
                "R_cam_base_rotvec": x[:3].tolist(), "t_cam_base": t.tolist(), "tag_off_m": off.tolist(),
-               "dq_rad": [0, float(x[9]), float(x[10]), 0, 0], "tag_link": link,
-               "fx": FX, "fy": FY, "cx": CX, "cy": CY,
+               "dq_rad": [0, float(x[9]), float(x[10]), float(WRIST[0]), float(WRIST[1])], "wrist_measured": bool(a.level), "tag_link": link,
+               "fx": FX, "fy": FY, "cx": CX, "cy": CY, "cloth_height_mm": 1000 * TABLE_Z,
                "rms_mm": float(np.sqrt((e ** 2).mean())), "left_out_rms_mm": float(np.sqrt((loo ** 2).mean()))},
               open(a.out, "w"), indent=1)
     print("saved", a.out)

@@ -30,12 +30,12 @@ MIN_SIDE_PX = 28          # tag must be at least this big in the image to be loc
 MAX_MOVED_DEG = 1.0       # the arm must be still between reading the joints twice
 
 
-def tag_quality(img, dep, min_side=MIN_SIDE_PX):
-    """(ok, message, centre_px, side_px) for tag 4 in a frame."""
+def tag_quality(img, dep, min_side=MIN_SIDE_PX, tag=4):
+    """(ok, message, centre_px, side_px) for a wrist tag in a frame (4 = left arm, 3 = right)."""
     tags = cloth_markers.decode_tags(img, corners=True)
-    if 4 not in tags:
-        return False, "tag 4 not readable (turn the tag toward the camera / bring it closer)", None, 0
-    c = tags[4]
+    if tag not in tags:
+        return False, f"tag {tag} not readable (turn the tag toward the camera / bring it closer)", None, 0
+    c = tags[tag]
     sides = [np.linalg.norm(c[k] - c[(k + 1) % 4]) for k in range(4)]
     side = float(np.mean(sides))
     centre = c.mean(0)
@@ -43,10 +43,10 @@ def tag_quality(img, dep, min_side=MIN_SIDE_PX):
     win = dep[max(v - 6, 0):v + 7, max(u - 6, 0):u + 7]
     valid = float((win > 0).mean()) if win.size else 0.0
     if side < min_side:
-        return False, f"tag 4 is too small ({side:.0f} px; need {min_side}): bring it closer to the camera", centre, side
+        return False, f"tag {tag} is too small ({side:.0f} px; need {min_side}): bring it closer to the camera", centre, side
     if valid < 0.5:
-        return False, "no depth reading on tag 4 (too close, or glare): move it a little", centre, side
-    return True, f"tag 4 at ({centre[0]:.0f},{centre[1]:.0f}), {side:.0f} px", centre, side
+        return False, f"no depth reading on tag {tag} (too close, or glare): move it a little", centre, side
+    return True, f"tag {tag} at ({centre[0]:.0f},{centre[1]:.0f}), {side:.0f} px", centre, side
 
 
 def main():

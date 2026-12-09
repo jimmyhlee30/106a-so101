@@ -8,6 +8,7 @@ For a RealSense (e.g. D405) without pyrealsense2, the color image comes from one
 use --probe to find it.
 """
 import argparse
+import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -50,7 +51,7 @@ class Grabber:
             self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
             self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
         if not self.cap.isOpened():
-            raise SystemExit(f"cannot open /dev/video{device}")
+            raise SystemExit(f"cannot open {device if isinstance(device, str) else f'/dev/video{device}'}")
         self.quality = quality
         self.jpeg = None
         self.cond = threading.Condition()
@@ -113,10 +114,16 @@ def make_handler(grabber):
     return Handler
 
 
+def device_arg(text):
+    """A camera is a number (N in /dev/videoN) or a device path; paths are resolved so by-id links work."""
+    return int(text) if text.isdigit() else os.path.realpath(text)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--probe", action="store_true", help="list which /dev/videoN give images, then exit")
-    ap.add_argument("--device", type=int, default=0, help="N in /dev/videoN")
+    ap.add_argument("--device", type=device_arg, default=0,
+                    help="N in /dev/videoN, or a path such as /dev/v4l/by-id/usb-...-video-index0; resolved when the stream starts, so a restart finds the camera after a replug")
     ap.add_argument("--port", type=int, default=8091)
     ap.add_argument("--width", type=int, default=0)
     ap.add_argument("--height", type=int, default=0)
@@ -127,7 +134,7 @@ def main():
         return
     g = Grabber(a.device, a.width, a.height, a.quality)
     srv = ThreadingHTTPServer(("0.0.0.0", a.port), make_handler(g))
-    print(f"streaming /dev/video{a.device} on http://0.0.0.0:{a.port}  (Ctrl-C to stop)", flush=True)
+    print(f"streaming {a.device if isinstance(a.device, str) else f'/dev/video{a.device}'} on http://0.0.0.0:{a.port}  (Ctrl-C to stop)", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
