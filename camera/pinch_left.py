@@ -16,7 +16,8 @@ import cloth_markers
 from ik import ArmIK
 
 HOST = os.environ.get("JETSON", "dwijen@100.87.255.59")   # Tailscale; at the lab dwijen@dwijen.local also works
-TMP = "/private/tmp/claude-501/s/947012514449/scratchpad/run/"
+TMP = os.environ.get("SEW_TMP", os.path.join(__import__("tempfile").gettempdir(), "sewing_run", ""))   # trigger files + snapshots
+os.makedirs(TMP, exist_ok=True)
 J = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"]
 ARM = os.environ.get("ARM", "left")          # ARM=right: same pinch with the right arm on the cloth's right edge
 LIM = {"left": np.array([100, 100, 97, 100, 175]),     # lerobot deg; each arm's real calibrated range minus a margin

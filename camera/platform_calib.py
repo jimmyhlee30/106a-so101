@@ -74,7 +74,7 @@ def measure(img, dep):
 
 
 def main():
-    tmp = "/private/tmp/claude-501/s/947012514449/scratchpad/run/"; os.makedirs(tmp, exist_ok=True)
+    tmp = os.environ.get("SEW_TMP", os.path.join(__import__("tempfile").gettempdir(), "sewing_run", "")); os.makedirs(tmp, exist_ok=True)
     img, dep = (cv2.imread(sys.argv[1]), np.load(sys.argv[2])) if len(sys.argv) > 2 else grab(tmp)
     mask, ztop, left, right = measure(img, dep)
     json.dump({"z_top": round(ztop, 4), "left": left, "right": right}, open(os.path.join(HERE, "platform.json"), "w"), indent=0)
