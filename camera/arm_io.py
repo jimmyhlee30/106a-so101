@@ -17,21 +17,34 @@ SERIAL, CALIB_ID = _ARMS[os.environ.get("ARM", "left")]
 PORT = f"/dev/serial/by-id/usb-1a86_USB_Single_Serial_{SERIAL}-if00"
 JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]
 LIMITS = {"shoulder_pan": (-100, 100), "shoulder_lift": (-100, 100), "elbow_flex": (-100, 100),
-          "wrist_flex": (-100, 100), "wrist_roll": (-178, 178), "gripper": (0, 100)}
+          "wrist_flex": (-100, 100), "wrist_roll": (-178, 178), "gripper": (0, 90)}   # user 2026-12-09: grippers click near 100 open, never past 90
 HZ = 50
+GRIP_MAX_DEG = 90.0       # gripper never opens more than this many degrees from closed
 
 
 class Arm:
     def __init__(self, torque=True):
         cfg = SO101FollowerConfig(port=PORT, id=CALIB_ID, disable_torque_on_disconnect=False)
         self.robot = SO101Follower(cfg)
+        # gripper values are % of the calibrated range, not degrees: cap at GRIP_MAX_DEG of real jaw opening
+        # (user 2026-12-09: both grippers clicked at ~100 deg open while the code asked for only 70 %)
+        g = self.robot.calibration["gripper"]
+        self.lim = dict(LIMITS)
+        self.lim["gripper"] = (0, min(LIMITS["gripper"][1], 100 * (GRIP_MAX_DEG / 360 * 4096) / (g.range_max - g.range_min)))
         if torque:
             self.robot.connect(calibrate=False)
         else:                                   # read-only: don't touch torque/config
             self.robot.bus.connect()
 
-    def read(self):
-        return dict(self.robot.bus.sync_read("Present_Position"))
+    def read(self, tries=5):
+        """Present position. Retries: one dropped status packet (e.g. gripper stalling on cloth) must not kill the server."""
+        for i in range(tries):
+            try:
+                return dict(self.robot.bus.sync_read("Present_Position", num_retry=2))
+            except ConnectionError:
+                if i == tries - 1:
+                    raise
+                time.sleep(0.2)
 
     def move_to(self, target, speed=20.0, skip=()):
         return self.path([target], speed, skip=skip)
@@ -40,7 +53,8 @@ class Arm:
         """Glide through the joint targets in one smooth motion (eased start/end, no stops in between).
         Joints in skip (e.g. a squeezing gripper) are left alone."""
         start = self.read()
-        pts = [start] + [{j: min(max(t.get(j, start[j]), LIMITS[j][0]), LIMITS[j][1]) for j in JOINTS} for t in targets]
+        start["gripper"] = min(start["gripper"], self.lim["gripper"][1])   # already past the cap: first step closes to it
+        pts = [start] + [{j: min(max(t.get(j, start[j]), self.lim[j][0]), self.lim[j][1]) for j in JOINTS} for t in targets]
         seg = [max(abs(b[j] - a[j]) for j in JOINTS if j != "gripper") for a, b in zip(pts, pts[1:])]
         seg = [max(x, 1e-6) for x in seg]; cum = [0.0]
         for x in seg:

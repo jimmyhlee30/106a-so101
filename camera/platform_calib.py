@@ -7,7 +7,7 @@ import numpy as np, cv2
 from scipy.spatial.transform import Rotation as Rot
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HOST = "dwijen@dwijen.local"
+HOST = os.environ.get("JETSON", "dwijen@100.87.255.59")
 C = json.load(open(os.path.join(HERE, "arm_left_calib.json")))
 Rc, tc = Rot.from_rotvec(C["R_cam_base_rotvec"]).as_matrix(), np.array(C["t_cam_base"])
 FX, FY, CX, CY = C["fx"], C["fy"], C["cx"], C["cy"]

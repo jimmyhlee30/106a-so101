@@ -25,7 +25,7 @@ LIMITS = {  # conservative software limits (deg; gripper in %)
     "elbow_flex": (-90, 90),
     "wrist_flex": (-90, 90),
     "wrist_roll": (-150, 150),
-    GRIPPER: (2, 98),
+    GRIPPER: (2, 90),   # user 2026-12-09: grippers click near 100 open, never past 90
 }
 AMP = {  # demo swing per joint
     "shoulder_pan": 40, "shoulder_lift": 25, "elbow_flex": 30, "wrist_flex": 30, "wrist_roll": 60,

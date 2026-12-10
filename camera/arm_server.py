@@ -31,7 +31,7 @@ for _try in range(3):                     # the bus can drop a packet right afte
 GRIP = {"Max_Torque_Limit": 1000, "Torque_Limit": 1000, "Protection_Current": 400, "Overload_Torque": 80}
 # Torque_Limit is the live limit (RAM); Max_Torque_Limit only seeds it at power-up
 bus = arm.robot.bus
-SQUEEZE = 550                     # ticks past the contact point: the motor pushes ~this hard
+SQUEEZE = int(os.environ.get("SQUEEZE", {}.get(os.environ.get("ARM", "left"), 60)))   # was 550: user 2026-12-09 set 60 (too strong)   # ticks past contact = grip force; left gentler (it was pulling the cloth)
 MIN0 = bus.read("Min_Position_Limit", "gripper", normalize=False)       # restored on exit
 MINLIM = max(0, MIN0 - 700)
 with bus.torque_disabled():
@@ -44,6 +44,7 @@ def say(o): print(json.dumps(o), flush=True)
 say({"grip_regs": GRIP_READ})
 say({"ready": True, "q": home})
 squeeze = False
+go_home = True
 def grip_mode(qs):
     """Before a motion: returns joints to skip; after closing, squeeze."""
     global squeeze
@@ -55,7 +56,7 @@ def after(qs):
     global squeeze
     g = qs[-1].get("gripper")
     if g is not None and g <= 5 and not squeeze:
-        p = bus.read("Present_Position", "gripper", normalize=False)
+        p = bus.read("Present_Position", "gripper", normalize=False, num_retry=5)
         bus.write("Goal_Position", "gripper", max(MINLIM, p - SQUEEZE), normalize=False); squeeze = True
 try:
     for line in sys.stdin:
@@ -76,9 +77,11 @@ try:
             np.save("/tmp/srv_d.npy", np.load(LATEST + "depth.npy").astype(np.float32))
             say({"ok": True})
         elif c["op"] == "quit":
+            go_home = c.get("home", True)        # home: false = torque off right here (caller already parked the arm)
             break
 finally:
-    arm.move_to(home, 15)
+    if go_home:
+        arm.move_to(home, 8)                     # user 2026-12-10: going home was too fast
     try:
         with bus.torque_disabled():
             bus.write("Min_Position_Limit", "gripper", MIN0, normalize=False)
