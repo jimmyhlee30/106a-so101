@@ -1,0 +1,101 @@
+<mujoco model="so101_sewing_cell">
+  <compiler angle="radian" autolimits="true" />
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="10" />
+  <size memory="300M" />
+  <visual>
+    <headlight diffuse="0.55 0.55 0.55" ambient="0.35 0.35 0.35" specular="0.1 0.1 0.1" />
+    <global azimuth="70" elevation="-35" offwidth="1600" offheight="1200" />
+    <quality shadowsize="4096" />
+  </visual>
+  <asset>
+    <model name="so101" file="assets/so101/so101_new_calib_camera.xml" />
+    <texture type="skybox" builtin="gradient" rgb1="0.93 0.90 0.85" rgb2="0.75 0.72 0.68" width="512" height="3072" />
+    <texture name="floor" type="2d" builtin="checker" rgb1="0.55 0.42 0.30" rgb2="0.50 0.38 0.27" width="300" height="300" />
+    <material name="floor" texture="floor" texrepeat="8 8" reflectance="0.05" />
+    <material name="fabric" rgba="0.95 0.95 0.93 1" specular="0.0" />
+    <material name="desk" rgba="0.06 0.06 0.06 1" reflectance="0.1" />
+    <material name="platform" rgba="0.10 0.10 0.10 1" reflectance="0.05" />
+    <material name="machine" rgba="0.30 0.52 0.92 1" specular="0.6" shininess="0.8" />
+    <material name="steel" rgba="0.78 0.78 0.80 1" specular="0.9" shininess="0.9" />
+    <material name="clamp" rgba="0.15 0.15 0.15 1" />
+  </asset>
+  <default>
+    <default class="env">
+      <geom contype="2" conaffinity="2" friction="0.35 0.005 0.0001" />
+    </default>
+    <default class="deco">
+      <geom contype="0" conaffinity="0" />
+    </default>
+  </default>
+  <worldbody>
+    <light name="key" pos="0.3 -0.6 1.2" dir="-0.25 0.5 -1" diffuse="0.6 0.6 0.6" castshadow="true" />
+    <light name="fill" pos="-0.5 0.2 1.0" dir="0.4 0 -1" diffuse="0.3 0.3 0.3" castshadow="false" />
+    <geom name="floor" class="deco" type="plane" size="2 2 0.1" pos="0 0 -0.45" material="floor" />
+    <geom name="desk_top" class="env" type="box" size="0.45 0.34 0.02" pos="0 0.08 -0.02" material="desk" />
+    <geom class="deco" type="box" size="0.025 0.025 0.215" pos=" 0.42 -0.23 -0.255" material="desk" />
+    <geom class="deco" type="box" size="0.025 0.025 0.215" pos="-0.42 -0.23 -0.255" material="desk" />
+    <geom class="deco" type="box" size="0.025 0.025 0.215" pos=" 0.42  0.39 -0.255" material="desk" />
+    <geom class="deco" type="box" size="0.025 0.025 0.215" pos="-0.42  0.39 -0.255" material="desk" />
+    <body name="sewing_machine" pos="0 0 0">
+      <site name="needle_point" pos="0 0.20 0.075" size="0.003" rgba="1 0 0 1" />
+      <geom name="bed" class="env" type="box" size="0.1915 0.076 0.0375" pos="0.0915 0.206 0.0375" material="machine" />
+      <geom name="needle_plate" class="deco" type="box" size="0.035 0.025 0.0006" pos="0 0.20 0.0753" material="steel" />
+      <geom class="deco" type="box" size="0.004 0.012 0.0003" pos="-0.008 0.20 0.0757" rgba="0.2 0.2 0.2 1" />
+      <geom class="deco" type="box" size="0.004 0.012 0.0003" pos=" 0.008 0.20 0.0757" rgba="0.2 0.2 0.2 1" />
+      <geom name="pillar" class="env" type="box" size="0.044 0.06 0.11" pos="0.239 0.21 0.185" material="machine" />
+      <geom name="arm_top" class="env" type="box" size="0.1915 0.06 0.05" pos="0.0915 0.21 0.245" material="machine" />
+      <geom name="head" class="env" type="box" size="0.065 0.06 0.0675" pos="-0.035 0.21 0.2275" material="machine" />
+      <body name="needle_slider" pos="0 0.20 0.104">
+        <joint name="needle_slide" type="slide" axis="0 0 1" range="-0.018 0.003" damping="0.4" />
+        <geom name="needle_bar" class="deco" type="cylinder" size="0.004 0.022" pos="0 0 0.034" material="steel" />
+        <geom name="needle" class="deco" type="cylinder" size="0.0008 0.012" material="steel" />
+      </body>
+      <geom class="deco" type="cylinder" size="0.045 0.012" pos="0.295 0.21 0.225" euler="0 1.5708 0" rgba="0.85 0.85 0.88 1" />
+      <geom class="deco" type="cylinder" size="0.022 0.006" pos="0.02 0.148 0.245" euler="1.5708 0 0" material="machine" />
+      <geom class="deco" type="cylinder" size="0.022 0.006" pos="0.12 0.148 0.245" euler="1.5708 0 0" material="machine" />
+      <geom class="deco" type="cylinder" size="0.012 0.022" pos="0.16 0.25 0.317" rgba="0.9 0.2 0.1 1" />
+      <body name="presser_slider" pos="0 0.215 0.126">
+        <joint name="presser_slide" type="slide" axis="0 0 1" range="-0.006 0" damping="0.5" />
+        <geom name="presser_bar" class="deco" type="cylinder" size="0.003 0.03" mass="0.015" material="steel" />
+        <geom name="presser_foot" class="deco" type="box" pos="0 -0.010 -0.0415" size="0.010 0.018 0.0015" mass="0.010" material="steel" />
+      </body>
+      <body name="presser_lever" pos="0.005 0.215 0.145">
+        <joint name="presser_hinge" type="hinge" axis="0 1 0" range="0 0.35" damping="0.03" frictionloss="0.025" solreffriction="0.004 1" solimpfriction="0.999 0.9999 0.001 0.5 2" armature="0.0005" />
+        <geom name="lever_handle" class="env" type="capsule" fromto="0 0 0 0.035 0 0" size="0.004" mass="0.010" rgba="0.12 0.12 0.12 1" />
+        <geom name="lever_tip" class="env" type="sphere" pos="0.035 0 0" size="0.005" mass="0.005" rgba="0.15 0.15 0.15 1" />
+        <site name="lever_tip_site" pos="0.035 0 0" size="0.002" rgba="1 0.5 0 1" />
+      </body>
+    </body>
+    <geom name="platform" class="env" type="box" size="0.16 0.195 0.0375" pos="0 -0.065 0.0375" material="platform" />
+    <body name="left_mount" pos="-0.25 0.00 0" euler="0 0 0.35">
+      <geom class="deco" type="box" size="0.05 0.04 0.004" pos="0.0 0 -0.002" material="clamp" />
+      <attach model="so101" body="base" prefix="left_" />
+    </body>
+    <body name="right_mount" pos="0.25 0.00 0" euler="0 0 2.79">
+      <geom class="deco" type="box" size="0.05 0.04 0.004" pos="0.0 0 -0.002" material="clamp" />
+      <attach model="so101" body="base" prefix="right_" />
+    </body>
+    <geom name="pedal_base" class="deco" type="box" pos="0.33 -0.145 0.005" size="0.032 0.05 0.005" material="clamp" />
+    <body name="pedal" pos="0.33 -0.18 0.027">
+      <joint name="pedal_hinge" type="hinge" axis="-1 0 0" range="0 0.22" stiffness="0.8" springref="-0.05" damping="0.05" />
+      <geom name="pedal_plate" class="env" type="box" pos="0 0.035 0" size="0.025 0.035 0.006" mass="0.08" material="clamp" />
+    </body>
+    <geom name="servo_case" class="deco" type="box" pos="0.33 -0.055 0.05" size="0.023 0.018 0.023" material="machine" />
+    <body name="pedal_servo" pos="0.33 -0.08 0.066">
+      <joint name="servo_hinge" type="hinge" axis="1 0 0" range="0 0.85" damping="0.04" />
+      <geom name="servo_horn" class="deco" type="capsule" fromto="0 0 0 0 -0.05 0" size="0.004" mass="0.02" material="steel" />
+      <geom name="servo_tip" class="env" type="sphere" pos="0 -0.05 0" size="0.006" mass="0.005" material="steel" />
+    </body>
+    <flexcomp name="fabric" type="grid" count="10 17 1" spacing="0.024 0.024 0.024" pos="0 -0.022 0.0765" dim="2" radius="0.001" mass="0.06" material="fabric">
+      <contact condim="3" friction="0.4 0.005 0.0001" solref="0.004 1" solimp="0.95 0.99 0.0005" selfcollide="none" contype="2" conaffinity="2" />
+      <edge equality="true" />
+    </flexcomp>
+  </worldbody>
+  <actuator>
+    <position name="pedal_servo_cmd" joint="servo_hinge" kp="8" ctrlrange="0 0.85" forcerange="-0.6 0.6" />
+    <position name="needle_cmd" joint="needle_slide" kp="120" ctrlrange="-0.018 0" forcerange="-5 5" />
+  </actuator>
+  <equality>
+    <joint name="presser_coupling" joint1="presser_slide" joint2="presser_hinge" polycoef="0 -0.017142857142857144 0 0 0" solref="0.005 1" />
+  </equality>
+</mujoco>
