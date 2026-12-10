@@ -29,7 +29,7 @@ _RL, _tL = Rot.from_rotvec(_CL["R_cam_base_rotvec"]).as_matrix(), np.array(_CL["
 Rc, tc = Rot.from_rotvec(C["R_cam_base_rotvec"]).as_matrix(), np.array(C["t_cam_base"])
 DQ, OFF = np.array(C["dq_rad"]), np.array(C["tag_off_m"])
 FX, FY, CX, CY = C["fx"], C["fy"], C["cx"], C["cy"]
-GRIP_OPEN, GRIP_CLOSED = 70.0, 2.0
+GRIP_OPEN, GRIP_CLOSED = {"left": 45.0, "right": 70.0}[ARM], {"left": 0.0, "right": 2.0}[ARM]   # user 2026-12-10: left opened too wide; left jaws left a gap at 2
 ik = ArmIK()
 for _i, (_j, _l) in enumerate(zip(J, LIM)):
     if _j in ("shoulder_lift", "elbow_flex", "wrist_flex"):

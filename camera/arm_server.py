@@ -31,7 +31,7 @@ for _try in range(3):                     # the bus can drop a packet right afte
 GRIP = {"Max_Torque_Limit": 1000, "Torque_Limit": 1000, "Protection_Current": 400, "Overload_Torque": 80}
 # Torque_Limit is the live limit (RAM); Max_Torque_Limit only seeds it at power-up
 bus = arm.robot.bus
-SQUEEZE = int(os.environ.get("SQUEEZE", {}.get(os.environ.get("ARM", "left"), 60)))   # was 550: user 2026-12-09 set 60 (too strong)   # ticks past contact = grip force; left gentler (it was pulling the cloth)
+SQUEEZE = int(os.environ.get("SQUEEZE", {"left": 85}.get(os.environ.get("ARM", "left"), 60)))   # user 2026-12-10: left 85 (close a little more)   # was 550: user 2026-12-09 set 60 (too strong)   # ticks past contact = grip force; left gentler (it was pulling the cloth)
 MIN0 = bus.read("Min_Position_Limit", "gripper", normalize=False)       # restored on exit
 MINLIM = max(0, MIN0 - 700)
 with bus.torque_disabled():

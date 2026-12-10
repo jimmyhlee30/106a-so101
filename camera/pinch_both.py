@@ -183,7 +183,7 @@ def main():
     ap.add_argument("--side", type=float, default=0.10, help="glide target: each grip this far to its own side of the needle (m)")
     ap.add_argument("--let-go", type=int, default=1, help="1 = at the end of the glide, let go right away (user: that pose, then let go)")
     ap.add_argument("--past", type=float, default=0.09, help="glide target: both grips this far past the needle toward the machine (m)")
-    ap.add_argument("--above", type=float, default=0.013, help="glide target: grips this far above the needle bottom (m)")
+    ap.add_argument("--above", type=float, default=0.024, help="glide target: grips this far above the needle bottom (m)")
     ap.add_argument("--floor", type=float, default=0.006, help="grips never go lower than needle bottom + this (m)")
     ap.add_argument("--tries", type=int, default=100)
     ap.add_argument("--spread", type=float, default=0.03, help="after lifting, each arm moves this far away from the other (m)")
@@ -192,8 +192,10 @@ def main():
     ap.add_argument("--seq", type=int, default=0, help="1 = right arm pinches first, then left")
     ap.add_argument("--needle-shift", type=float, default=0.0, help="real needle is this far from the tag-9 guess toward the right arm (m); user 2026-12-10: cloth passed off-centre")
     ap.add_argument("--spread2", type=float, default=0.03, help="second spread, each arm, when the grips reach the needle line (m)")
+    ap.add_argument("--flick", type=float, default=30.0, help="at the pedal: wrist_flex flicks this many deg to push it down (0 = off)")
+    ap.add_argument("--sew", type=float, default=5.0, help="after the lever is down: foot pedal pressed this many seconds (0 = off)")
     ap.add_argument("--pedal", type=int, default=0, help="1 = after the glide: right lets go, goes to pose 1, walks the pedal path, holds the pedal down until let go (left keeps the cloth)")
-    ap.add_argument("--pedal-path", default="-2,1.5,5;-2,6.5,5;-2,6.5,-7", help="pedal path, cm corrections 'fwd,left,up' walked in order (user 2026-12-09: this one worked)")
+    ap.add_argument("--pedal-path", default="-2,2.5,7.5;-2,7.5,7.5;-2,7.5,5", help="pedal path, cm corrections 'fwd,left,up' walked in order (user 2026-12-09: this one worked)")
     ap.add_argument("--loop", type=int, default=1, help="1 (default) = connect once, then Enter (or touch <TMP>/go_both) runs the pinch, again and again")
     a = ap.parse_args()
     R, L = Side("right", -a.right_in, 0, a.small), Side("left", -a.left_in, 0, a.small)
@@ -228,16 +230,8 @@ def main():
         pw.PATH[:] = [[float(v) / 100 for v in p.split(",")] for p in a.pedal_path.split(";")]
         img, dep = f0 if f0 is not None else R.r.frame()
         steps = pw.plan(img, dep, ["centre", "approach", "pedal"])
-        R.move(R.q, RIGHT_RELEASE_OPEN, 60)                # right lets go, backs off like its normal let-go
-        back_d = -fwd_done * R.m.fwd_dir() + [0, 0, 0.03]
-        back = R.step_targets(back_d, max(4, int(np.ceil(np.linalg.norm(back_d) / 0.02))), tol=0.3)
-        R.q_grip = R.q; R.q = None                         # right is no longer gripping
-        print("right -> back off -> pose 1 -> pedal (one smooth motion)", flush=True)   # user: no stops
-        got = R.r(op="path", qs=[R.cmd(q, RIGHT_RELEASE_OPEN) for q in (back or [])] +
-                  [pw.m.to_cmd(q, g) for n, q, g in steps[1:]], speed=15)["q"]
-        print(f"   reached {[round(got[j], 1) for j in pw.m.J[:4]]}", flush=True)
-        try:                                               # user 2026-12-10: pedal down -> left lets go of the cloth
-            cl = L.m.Rc @ L.m.ik.fk(L.q)[:3, 3] + L.m.tc; cr = R.m.Rc @ R.m.ik.fk(R.q_grip)[:3, 3] + R.m.tc
+        try:                                               # user 2026-12-10: FIRST the left lets go, then the right, then the pedal
+            cl = L.m.Rc @ L.m.ik.fk(L.q)[:3, 3] + L.m.tc; cr = R.m.Rc @ R.m.ik.fk(R.q)[:3, 3] + R.m.tc
             so = L.m.Rc.T @ (cl - cr); so[2] = 0; so /= np.linalg.norm(so)
             L.move(L.q, L.m.GRIP_OPEN, 60); print("left let go of the cloth", flush=True)
             lb = L.step_targets(0.05 * so, 4, tol=0.3)
@@ -246,9 +240,29 @@ def main():
             L.q = None
         except Exception as ex:
             print("left let-go:", ex, flush=True)
-        hold_until_let_go("right on the pedal (pedal down), left let go")
-        print("right -> back out the same way to pose 0 (one smooth motion)", flush=True)
-        R.r(op="path", qs=[pw.m.to_cmd(q, g) for n, q, g in reversed(steps[:-1])], speed=15)
+        R.move(R.q, RIGHT_RELEASE_OPEN, 60)                # right lets go, backs off like its normal let-go
+        back_d = -fwd_done * R.m.fwd_dir() + [0, 0, 0.03]
+        back = R.step_targets(back_d, max(4, int(np.ceil(np.linalg.norm(back_d) / 0.02))), tol=0.3)
+        R.q_grip = R.q; R.q = None                         # right is no longer gripping
+        print("right -> back off -> pose 1 -> pedal (one smooth motion)", flush=True)   # user: no stops
+        got = R.r(op="path", qs=[R.cmd(q, RIGHT_RELEASE_OPEN) for q in (back or [])] +
+                  [pw.m.to_cmd(q, g) for n, q, g in steps[1:]], speed=15)["q"]
+        print(f"   reached {[round(got[j], 1) for j in pw.m.J[:4]]}", flush=True)
+        if a.flick > 0:                                    # user 2026-12-10: push the pedal down by flicking the WRIST
+            qf = steps[-1][1].copy(); z0 = pw.m.ik.fk(qf)[2, 3]   # (wrist_flex), not the elbow
+            up = pw.m.ik.fk(qf + np.r_[0, 0, 0, 0.05, 0])[2, 3] > z0
+            qf[3] += (-1 if up else 1) * np.radians(a.flick)      # the direction that drives the fingers down
+            got = R.r(op="move", q=pw.m.to_cmd(qf, steps[-1][2]), speed=90)["q"]
+            print(f"   wrist flick {a.flick:.0f} deg down: wrist_flex asked {pw.m.to_cmd(qf, 0)['wrist_flex']:.1f}, "
+                  f"reached {got['wrist_flex']:.1f}", flush=True)
+        if a.sew <= 0:                                     # no sewing: hold the lever until let go
+            hold_until_let_go("right on the pedal (pedal down), left let go")
+        print("right -> back out the same way to pose 0 (one smooth motion)", flush=True)   # user 2026-12-10: right arm
+        R.r(op="path", qs=[pw.m.to_cmd(q, g) for n, q, g in reversed(steps[:-1])], speed=15)  # out FIRST, then sew
+        if a.sew > 0:                                      # lever down, right arm out -> foot pedal servo runs the machine
+            import subprocess
+            print(f"foot pedal: press for {a.sew:.0f} s (machine sews)", flush=True)
+            subprocess.run(["ssh", R.m.HOST, f"cd ~/sewing/camera && ~/lerobot-env/bin/python -u foot_pedal.py --hold {a.sew} 2>&1 | grep -v -i warning"])
 
     def one_run():                                         # tag 9 -> both pinch -> up/spread/fwd/glide -> hold until let go
         nonlocal fwd_done
@@ -298,7 +312,9 @@ def main():
         def away(s, o):                                                    # horizontal, away from the other grip
             d = s.m.Rc.T @ (cam(s) - cam(o)); d[2] = 0; return d / np.linalg.norm(d)
         print(f"grips {100 * np.linalg.norm(cam(R) - cam(L)):.1f} cm apart", flush=True)
-        legs = [([np.array([0, 0, s.z_plat + a.up - s.m.ik.fk(s.q)[2, 3]]) for s in S], 0.08),
+        TABLE_UP = {"right": np.array([0.079, -0.039, 0.996]), "left": np.array([0.09, -0.029, 0.996])}   # table normal in each arm
+        # frame, measured by the camera 2026-12-10: arm "up" is tilted 5 deg, so arm-up drifted back toward the camera
+        legs = [([TABLE_UP[s.name] * (s.z_plat + a.up - s.m.ik.fk(s.q)[2, 3]) / TABLE_UP[s.name][2] for s in S], 0.08),
                 ([a.spread * away(R, L), a.spread * away(L, R)], 0.18),
                 ([a.fwd * s.m.fwd_dir() for s in S], 0.18)]
         if a.glide > 0 and all(s.needle is not None for s in S):   # user 2026-12-10: no stop between lift and glide:
@@ -320,7 +336,8 @@ def main():
             legs += [([D2[s.name] for s in S], 0.18)]                       # user 2026-12-10: spread AGAIN right under the needle
             n3 = max(1, int(np.ceil(a.past / 0.01)))
             legs += [([F2[s.name] / n3 for s in S], 0.18) for _ in range(n3)]   # then the rest of the way past it
-            together(S, legs, "up + spread + glide to needle + spread again + past (one motion)")
+            together(S, legs[:1], "straight up")                      # user 2026-12-10: only up first, THEN forward
+            together(S, legs[1:], "spread + glide to needle + spread again + past (one motion)")
             fwd_done = float(np.mean([(s.m.ik.fk(s.q)[:3, 3] - p0[s.name]) @ s.m.fwd_dir() for s in S]))
             a_glide_done = True
         else:

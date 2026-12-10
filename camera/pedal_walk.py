@@ -75,7 +75,7 @@ def plan(img, dep, names):
         q0 = m.to_urdf(pt["joints_deg_when_taught"])                         # Jimmy's taught arm shape
         if n == "pedal" and PATH:                                            # user 2026-12-09: e.g. left 3, then up 5,
             for i, c in enumerate(PATH):                                     # then left 2; the way back is the reverse
-                tgt = RAW[n] + np.array(c); q0 = step_ik(tgt, q0, iters=200, max_total=np.radians(40))
+                tgt = RAW[n] + np.array(c); q0 = step_ik(tgt, q0, iters=300, max_total=np.radians(60))
                 nm = n if i == len(PATH) - 1 else f"via{i + 1}"
                 print(f"  {nm:6s} corr {np.round(100 * np.array(c), 1)} cm  target {np.round(tgt, 3)}  joints "
                       f"{np.round(np.degrees(q0 - m.DQ), 1)}  error {1000 * np.linalg.norm(m.ik.fk(q0)[:3, 3] - tgt):.0f} mm", flush=True)
