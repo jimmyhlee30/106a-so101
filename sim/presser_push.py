@@ -423,16 +423,20 @@ class SafePlanner(Planner):
 # 2. Right-arm pushing operation
 # ==========================================
 
-def run(c, plan_only=False):
+def run(c, plan_only=False, init=True):
+    """Plan and push the lever. With init=False the arms are used where
+    they are (for demo.py)."""
 
     # Initialize both SO-101 arms
-    initialize(c)
+    if init:
 
-    for _ in range(CTRL_HZ):
+        initialize(c)
 
-        c.step()
+        for _ in range(CTRL_HZ):
 
-        yield
+            c.step()
+
+            yield
 
     # Remove external forces
     c.d.qfrc_applied[:] = 0

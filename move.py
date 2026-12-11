@@ -23,9 +23,9 @@ LIMITS = {  # conservative software limits (deg; gripper in %)
     "shoulder_pan": (-100, 100),
     "shoulder_lift": (-95, 95),
     "elbow_flex": (-90, 90),
-    "wrist_flex": (-103, 103),   # calibrated span is ~206 deg; the cloth approach pose sits at -102.5
-    "wrist_roll": (-178, 178),   # full-turn joint; the cloth pose sits at +172
-    GRIPPER: (0, 98),            # 0 = fully shut: squeezes thin cloth (gripper force is capped by LeRobot)
+    "wrist_flex": (-90, 90),
+    "wrist_roll": (-150, 150),
+    GRIPPER: (2, 90),   # user 2026-12-09: grippers click near 100 open, never past 90
 }
 AMP = {  # demo swing per joint
     "shoulder_pan": 40, "shoulder_lift": 25, "elbow_flex": 30, "wrist_flex": 30, "wrist_roll": 60,

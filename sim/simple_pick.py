@@ -38,7 +38,7 @@ class SimpleCell(SewingCell):
         mujoco.mj_forward(self.m, self.d)
 
 
-def plan(c):
+def plan(c, lift=0.06):
     def opening(s, p):
         r = p[:2] - c.arms[s].p_wb[:2]
         r /= np.linalg.norm(r)
@@ -82,7 +82,7 @@ def plan(c):
         yield from go({}, {s: CLOSED}, 0.6)
         attach(s)
         yield from go({s: pt(s, DOWN_Z + 0.01)}, {}, 0.6)
-    yield from go({s: pt(s, DOWN_Z + 0.06) for s in SIDES}, {}, 2.0)  # both up 5 cm
+    yield from go({s: pt(s, DOWN_Z + lift) for s in SIDES}, {}, 2.0)  # both up (5 cm by default)
     yield from go({}, {}, 1.0)
 
 

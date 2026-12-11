@@ -18,6 +18,8 @@ python3.13 -m venv .venv
 
 | Command | What it does | Status |
 |---|---|---|
+| `.venv/bin/mjpython demo.py` | **The whole demo in one run**, in the same order as the real robots (`camera/README.md`): pick and lift → glide the cloth under the needle → let go → right arm lowers the presser lever → back out → pedal on, needle runs. `--headless` prints each stage and a pass/fail summary (about 4 min). | ✅ works |
+| `.venv/bin/python demo.py --record demo.mp4 --speed 4` | The same run with no window, saved as a fast-forward video (`--speed`, `--fps`, `--size 1280x720`). The step name is written on each frame. About 7 min to make a 42 s video. | ✅ works |
 | `.venv/bin/mjpython simple_pick.py` | 3D viewer. Each arm in turn goes down at a fixed spot near a side edge, closes its jaws, picks up the cloth and lifts 1 cm. Then both lift 5 cm. | ✅ works |
 | `.venv/bin/python simple_pick.py --headless` | The same without graphics. Prints how high the jaws and the cloth ended up. | ✅ works |
 | `.venv/bin/python view.py` | 3D viewer with no script running. Move each motor with the sliders (Control panel). `]`/`[` cycle to the wrist cameras. | ✅ works |
@@ -45,6 +47,22 @@ On macOS the scripted viewer (`launch_passive`) needs `mjpython`, which is insta
 - **Jaw collision pieces:** 48 convex pieces of the real jaw meshes (made with CoACD, in `assets/jaw_hulls/`). Only these touch the cloth and the platform; the rest of the arm passes through everything.
 - **Gripper:** lower joint limit widened from −0.17 to −0.35 rad, because at −0.17 the jaw tips are still 2.3 mm apart and the real gripper closes fully. Torque is halved, like LeRobot's gripper limit.
 - **Colors:** black, like the real arms.
+
+## How the full demo works (`demo.py`)
+It uses `presser_scene.xml` (made by `presser_model.build_scene()`: the sewing scene plus the presser lever and a sliding foot).
+1. **Pick and lift** with `simple_pick.plan`, lifting only 2 cm (`--lift`). A higher lift drags the cloth's front edge back.
+2. **Glide** both grips 5 cm forward on the bed. The front edge ends about 7 mm past the needle and under the foot.
+   Both arms' IK is checked over every waypoint before anything moves, and the run stops if a jaw touches the machine.
+3. **Let go:** the attachments switch off, the jaws open, and both arms rise and go back to their start hover poses.
+4. **Presser lever:** `presser_push.run(c, init=False)` plans and pushes the lever down from where the right arm is.
+5. **Back out:** the right arm replans its way back with `SafePlanner` (the lowered lever blocks the reversed approach path).
+6. **Sew:** the pedal servo presses the pedal for `--sew` seconds and the needle runs.
+
+Limits found while building it:
+- **The cloth needs bending stiffness** (`--stiffness`, default 5e6 Pa). Limp cloth can't be pushed: the 10 cm ahead of the grips bunches up and the edge never reaches the needle.
+- **The left arm can't glide further than about y = 0.11.** Its gripper hits the underside of the machine head, even when tilted. A longer feed needs the real arm base positions (or flatter, side-on grips like the real pinch).
+- **The presser foot doesn't touch the cloth** (class `deco`), and there are no feed dogs, so sewing moves the needle but not the cloth.
+- **The lever moves are slow** (`MAX_JOINT_SPEED = 0.12` rad/s in `presser_execute.py`): about 45 s in and 55 s out.
 
 ## How the working pick works (`simple_pick.py`)
 1. **Start:** both arms hover 3 cm above a point 2 cm inside each side edge, at y = 0.06, with the jaws open.

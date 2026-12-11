@@ -28,13 +28,13 @@ PEDAL_COMMAND = 0.85
 
 
 class DemoCell(SewingCell):
-    def __init__(self):
-        spec = mujoco.MjSpec.from_file(str(HERE / 'sewing_scene.xml'))
+    def __init__(self, scene=None, stiffness=None):
+        spec = mujoco.MjSpec.from_file(str(scene or HERE / 'sewing_scene.xml'))
         for s in SIDES:
             e = spec.add_equality()
             e.name, e.type, e.objtype = f'{s}_hold', mujoco.mjtEq.mjEQ_CONNECT, mujoco.mjtObj.mjOBJ_BODY
             e.name1, e.name2, e.active = f'{s}_gripper', 'fabric_0', False
-        super().__init__(spec=spec)
+        super().__init__(stiffness, spec=spec)
         self.servo = self.m.actuator('pedal_servo_cmd').id
         self.needle_act = self.m.actuator('needle_cmd').id
         self.pedal_q = self.m.jnt_qposadr[self.m.joint('pedal_hinge').id]

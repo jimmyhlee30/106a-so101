@@ -54,7 +54,8 @@ class SewingCell:
         if stiffness:  # bending stiffness needs flex elasticity, which needs the discrete integrator
             fabric = spec.flexes[0]
             fabric.young, fabric.poisson, fabric.thickness = float(stiffness), 0.3, 0.001
-            fabric.elastic2d = mujoco.mjtElastic2D.mjELASTIC2D_BEND
+            # MuJoCo 4.x has no mjtElastic2D enum; 1 = bend, as in the XML (none, bend, stretch, both)
+            fabric.elastic2d = getattr(getattr(mujoco, 'mjtElastic2D', None), 'mjELASTIC2D_BEND', 1)
             spec.option.integrator = mujoco.mjtIntegrator.mjINT_DISCRETE
         self.m = spec.compile()
         self.d = mujoco.MjData(self.m)

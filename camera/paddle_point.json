@@ -1,0 +1,76 @@
+{
+ "tag": 9,
+ "tag_size_m": 0.0172,
+ "arm": "right",
+ "note": "Right-arm grasp_center points taught by hand 2026-12-09 (Jimmy), relative to machine tag 9: p = tag9_pos + R_tag9 @ p_in_tag (camera frame). Independent of the arm-camera calibration. pedal = on the presser lever (re-taught after the machine was moved, 2026-12-09).",
+ "points": {
+  "approach": {
+   "p_in_tag_m": [
+    0.15374269144267586,
+    -0.07135160946685776,
+    -0.0456717027575701
+   ],
+   "finger_in_tag": [
+    -0.22936646973182073,
+    -0.2218880686434883,
+    -0.9477112996880566
+   ],
+   "open_in_tag": [
+    -0.11432567321762477,
+    0.9730709670371563,
+    -0.20015627282878545
+   ],
+   "p_minus_tag_camera_m": [
+    0.1477656686405639,
+    0.029055433402267905,
+    0.09019346284148372
+   ],
+   "joints_deg_when_taught": {
+    "shoulder_pan": -11.1,
+    "shoulder_lift": 7.0,
+    "elbow_flex": 8.7,
+    "wrist_flex": -8.0,
+    "wrist_roll": 4.2,
+    "gripper": 18.4
+   },
+   "gripper_pct": 18.4
+  },
+  "pedal": {
+   "p_in_tag_m": [
+    0.09131256894060327,
+    -0.05599277169703929,
+    -0.10313721117584702
+   ],
+   "finger_in_tag": [
+    -0.32503100983801964,
+    0.062193985003241636,
+    -0.9436560553894062
+   ],
+   "open_in_tag": [
+    -0.06337067274805532,
+    0.9941600288058468,
+    0.08734984235943266
+   ],
+   "p_minus_tag_camera_m": [
+    0.08381097331958037,
+    -0.014050778939959596,
+    0.12201949196905149
+   ],
+   "joints_deg_when_taught": {
+    "shoulder_pan": -17.8,
+    "shoulder_lift": 62.4,
+    "elbow_flex": -75.2,
+    "wrist_flex": 10.9,
+    "wrist_roll": 4.3,
+    "gripper": 18.9
+   },
+   "gripper_pct": 18.9,
+   "correction_m": [
+    0.0,
+    0.0,
+    0.03
+   ]
+  }
+ },
+ "correction_note": "correction_m: added to the target in the right-arm base frame (x forward, y left, z up) after the tag-9 transform. pedal +3 cm up: the arm stopped ~3 cm under the pedal (loose joints / sag), user 2026-12-09."
+}
