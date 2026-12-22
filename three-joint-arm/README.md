@@ -107,10 +107,10 @@ return to the pose you held when you pressed Enter at the first calibration
 prompt.
 
 ```bash
-python move.py home --skip-wrist --skip-elbow --gripper off --speed 10
+python move.py home --skip-wrist --skip-elbow --gripper off --speed 25
 ```
 
-## 7. Hold the sewing machine pedal
+## 7. Operate the sewing machine pedal (December 9 setup)
 
 With the sewing machine switched off, run the live readout:
 
@@ -123,11 +123,11 @@ by hand to the position that presses the pedal. Note the signed
 `shoulder_lift` angle, then press Ctrl-C.
 
 Run the home command above to start upright. The current setup uses
-`95.02°`. If the setup changes, replace it with the angle you measure.
+`88°`. If the setup changes, replace it with the angle you measure.
 Test the motion with the sewing machine still off.
 
 ```bash
-python move.py pedal --angle 95.02 --skip-wrist --skip-elbow --gripper off --speed 15
+python move.py pedal --angle 88 --skip-wrist --skip-elbow --gripper off --speed 25
 ```
 
 The controller holds the base at its calibration home and keeps torque on to
@@ -136,11 +136,11 @@ command. Add `--hold-seconds 3` for a three-second hold followed by automatic
 release. Ctrl-C cuts motor torque. Use the sewing machine's power switch if
 the pedal stays down.
 
-For repeated presses on the current setup, use `95.02°` to press and `80°` to
+For repeated presses on the current setup, use `88°` to press and `75°` to
 release. Test with the sewing machine switched off:
 
 ```bash
-python move.py pedal --angle 95.02 --release-angle 80 --skip-wrist --skip-elbow --gripper off --speed 15
+python move.py pedal --angle 88 --release-angle 75 --skip-wrist --skip-elbow --gripper off --speed 25
 ```
 
 The arm first moves to the release angle. Press Enter to press the pedal and
@@ -162,12 +162,12 @@ Start with the base at calibration home and test the motion with the sewing
 machine switched off.
 
 ```bash
-python pedal_tune.py --full-press 95.02 --release-angle 80 --stroke-seconds 1.6
+python pedal_tune.py --full-press 88 --release-angle 75 --stroke-seconds 1.6
 ```
 
-The arm first moves to 80°. Press Enter to move to 95.02°. Then enter absolute
-shoulder angles such as `94.5`, `94`, or `93.5`. The arm holds each target
-and prints its measured angle. Enter `r` to release to 80° or `q` to release
+The arm first moves to 75°. Press Enter to move to 88°. Then enter absolute
+shoulder angles such as `87.5`, `87`, or `86.5`. The arm holds each target
+and prints its measured angle. Enter `r` to release to 75° or `q` to release
 and quit. Enter the chosen angle again to see whether you can reproduce it
 after releasing.
 
